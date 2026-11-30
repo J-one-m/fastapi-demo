@@ -3,7 +3,7 @@
 技术栈：FastAPI + SQLAlchemy 2.x 异步 + Pydantic v2 + SQLite(aiosqlite)
 
 > 本文档是项目的长期约束，随项目复杂度提升逐步落地。
-> 当前项目代码位于 `backend/src/`（src layout），模块从 `src` 为根解析。
+> 当前项目代码位于 `b-easy-note/src/`（src layout），模块从 `src` 为根解析。
 
 ## 一、两条硬约定
 
@@ -98,7 +98,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 推荐结构（够用即可，当前项目用 src layout）：
 
 ```text
-backend/src/
+b-easy-note/src/
 ├── main.py
 ├── core/{deps.py, resp.py, exceptions.py, security.py}
 ├── db/{session.py, base_model.py}

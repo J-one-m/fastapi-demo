@@ -7,12 +7,12 @@ from sqlalchemy import select
 from core.deps import DbSession
 from core.resp import Resp
 from core.security import token_manager
-from models import Gender, User
+from models import User
 from schemas.auth.schema_auth import AuthResult, LoginReq, RegisterReq
 from schemas.user.schema_user import UserInfo
 
 """
-    待办：
+    #TODO（南风）待办：
         1. 日志记录后续补充
         2. 密码目前明文存储，后续替换为哈希校验
 """
@@ -39,7 +39,7 @@ async def register(req: RegisterReq, db: DbSession):
     user = User(
         account_name=req.account_name,
         account="",                         # 先占位，flush 拿到 id 后再回填
-        gender=Gender(req.gender),
+        gender=req.gender,
         age=req.age,
         password=req.password,
     )

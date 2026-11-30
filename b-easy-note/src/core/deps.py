@@ -54,7 +54,7 @@ def _unauthorized() -> HTTPException:
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-
+# ---------- 登录鉴权（并根据token返回当前用户对象） ----------
 async def get_current_user(
     db: DbSession,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],

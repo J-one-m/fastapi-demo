@@ -1,14 +1,15 @@
 # 注册 / 登录校验
 from pydantic import BaseModel, Field
 
-from schemas.common.schema_types import GenderLiteral, Password
+from common.enums import Gender
+from schemas.common.schema_types import Password
 from schemas.user.schema_user import UserInfo
 
 
 # ========== 注册 ==========
 class RegisterReq(BaseModel):
     account_name: str = Field(..., min_length=2, max_length=20, description="账户名")
-    gender: GenderLiteral = Field(default="保密", description="性别")
+    gender: Gender = Field(default=Gender.SECRET, description="性别")
     password: Password = Field(..., min_length=6, max_length=18, description="密码")
     age: int = Field(default=0, ge=0, le=150, description="年龄")
 

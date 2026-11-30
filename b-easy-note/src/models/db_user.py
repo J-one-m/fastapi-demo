@@ -1,16 +1,11 @@
-import enum 
-
 from datetime import datetime
+
 from sqlalchemy import DateTime, String, func, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
+from common.enums import Gender
 from db.base_model import Base
 
-
-class Gender(str, enum.Enum):
-    MALE = "男"
-    FEMALE = "女"
-    SECRET = "保密"
 
 class User(Base):
     __tablename__ = "users"

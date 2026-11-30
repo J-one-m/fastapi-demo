@@ -1,7 +1,7 @@
 {
   "typeCheckingMode": "basic",
-  "extraPaths": ["backend/src"],
-  "venvPath": "backend",
+  "extraPaths": ["b-easy-note/src"],
+  "venvPath": "b-easy-note",
   "venv": ".venv",
-  "exclude": ["**/__pycache__", "**/.venv", "backend/app.db"]
+  "exclude": ["**/__pycache__", "**/.venv", "b-easy-note/app.db"]
 }
