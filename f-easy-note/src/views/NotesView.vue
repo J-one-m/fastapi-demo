@@ -18,7 +18,7 @@ const form = reactive({
   type: '日' as NoteType,
   category: '',
   isPublic: false,
-  items: [''] as string[],
+  items: [] as string[],
 })
 
 const errors = reactive<Record<string, string>>({})
@@ -54,8 +54,8 @@ function validate(): boolean {
 
   form.items.forEach((item, index) => {
     const text = item.trim()
-    if (!text) errors[`items.${index}.content`] = '子项内容不能为空'
-    else if (text.length > 200) errors[`items.${index}.content`] = '子项最多 200 个字符'
+    // 空行视为“未填写”，直接忽略；只有真正写了内容才校验长度
+    if (text.length > 200) errors[`items.${index}.content`] = '子项最多 200 个字符'
   })
 
   if (Object.keys(errors).length > 0) {
@@ -71,7 +71,6 @@ function addItem(): void {
 
 function removeItem(index: number): void {
   form.items.splice(index, 1)
-  if (form.items.length === 0) form.items.push('')
 }
 
 function resetForm(): void {
@@ -80,7 +79,7 @@ function resetForm(): void {
   form.type = '日'
   form.category = ''
   form.isPublic = false
-  form.items = ['']
+  form.items = []
   clearErrors()
 }
 
@@ -98,7 +97,10 @@ async function submit(): Promise<void> {
       note_type: form.type,
       is_public: form.isPublic,
       note_category: form.category.trim() || null,
-      items: form.items.map((item) => ({ content: item.trim() })),
+      items: form.items
+        .map((item) => item.trim())
+        .filter((text) => text.length > 0)
+        .map((content) => ({ content })),
     })
     createdNotes.value.unshift(note)
     successMsg.value = `已保存「${note.note_title}」`
@@ -279,6 +281,8 @@ onMounted(() => {
                 删除
               </button>
             </div>
+
+            <p v-if="form.items.length === 0" class="field__hint">暂无子项，可按需添加</p>
 
             <button class="btn btn--ghost items__add" type="button" @click="addItem">+ 添加子项</button>
           </fieldset>

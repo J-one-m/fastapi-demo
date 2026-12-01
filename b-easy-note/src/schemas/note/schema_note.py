@@ -28,7 +28,7 @@ class CreateNoteReq(BaseModel):
     # complete_time: datetime | None = Field(default=None, description="完成时间")
     # is_deleted: bool = Field(default=False, description="是否删除") #逻辑删除
     #TODO（南风）: 对于记事簿类别暂时前端硬编码，后续再考虑是否需要从数据库读取
-    note_category: str | None = Field(default=None, description="记事簿所属分类")
+    note_category: str | None = Field(default=None, max_length=15, description="记事簿所属分类")
     items: list[CreateNoteItemReq] = Field(default_factory=list, description="子项列表，按数组顺序排序")
     
 
