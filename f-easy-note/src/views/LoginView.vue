@@ -56,45 +56,31 @@ async function submit(): Promise<void> {
 
 <template>
   <AuthShell title="登录" subtitle="回到你的记事簿，继续写下去。">
-    <form class="form" novalidate @submit.prevent="submit">
-      <p v-if="formError" class="alert alert--danger" role="alert">{{ formError }}</p>
+    <el-form class="form" label-position="top" @submit.prevent="submit">
+      <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon />
 
-      <div class="field">
-        <label class="field__label" for="account_name">账户名</label>
-        <input
-          id="account_name"
+      <el-form-item label="账户名" :error="errors.account_name">
+        <el-input
           v-model="form.account_name"
-          class="input"
-          type="text"
           autocomplete="username"
           placeholder="2–20 个字符"
-          :aria-invalid="Boolean(errors.account_name)"
-          aria-describedby="login-name-error"
         />
-        <p v-if="errors.account_name" id="login-name-error" class="field__error">
-          {{ errors.account_name }}
-        </p>
-      </div>
+      </el-form-item>
 
-      <div class="field">
-        <label class="field__label" for="password">密码</label>
-        <input
-          id="password"
+      <el-form-item label="密码" :error="errors.password">
+        <el-input
           v-model="form.password"
-          class="input"
           type="password"
+          show-password
           autocomplete="current-password"
           placeholder="请输入密码"
-          :aria-invalid="Boolean(errors.password)"
-          aria-describedby="login-pwd-error"
         />
-        <p v-if="errors.password" id="login-pwd-error" class="field__error">{{ errors.password }}</p>
-      </div>
+      </el-form-item>
 
-      <button class="btn btn--primary form__submit" type="submit" :disabled="submitting">
+      <el-button class="form__submit" type="primary" native-type="submit" :loading="submitting">
         {{ submitting ? '登录中…' : '登录' }}
-      </button>
-    </form>
+      </el-button>
+    </el-form>
 
     <template #footer>
       <p class="auth-switch">
@@ -105,14 +91,9 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
-.form {
-  display: grid;
-  gap: 18px;
-}
-
 .form__submit {
-  margin-top: 4px;
   width: 100%;
+  margin-top: 4px;
 }
 
 .auth-switch {

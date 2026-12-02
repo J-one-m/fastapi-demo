@@ -79,82 +79,64 @@ async function submit(): Promise<void> {
 
 <template>
   <AuthShell title="创建账户" subtitle="注册成功即自动登录，马上就能开始记录。">
-    <form class="form" novalidate @submit.prevent="submit">
-      <p v-if="formError" class="alert alert--danger" role="alert">{{ formError }}</p>
+    <el-form class="form" label-position="top" @submit.prevent="submit">
+      <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon />
 
-      <div class="field">
-        <label class="field__label" for="account_name">
-          账户名
-          <span class="field__hint">2–20 个字符</span>
-        </label>
-        <input
-          id="account_name"
+      <el-form-item label="账户名" :error="errors.account_name">
+        <el-input
           v-model="form.account_name"
-          class="input"
-          type="text"
           autocomplete="username"
-          placeholder="给自己起个名字"
-          :aria-invalid="Boolean(errors.account_name)"
-          aria-describedby="reg-name-error"
+          placeholder="给自己起个名字（2–20 个字符）"
         />
-        <p v-if="errors.account_name" id="reg-name-error" class="field__error">
-          {{ errors.account_name }}
-        </p>
-      </div>
+      </el-form-item>
 
-      <div class="field">
-        <label class="field__label" for="password">密码</label>
-        <input
-          id="password"
+      <el-form-item label="密码" :error="errors.password">
+        <el-input
           v-model="form.password"
-          class="input"
           type="password"
+          show-password
           autocomplete="new-password"
           placeholder="设置登录密码"
-          :aria-invalid="Boolean(errors.password)"
-          aria-describedby="reg-rules reg-pwd-error"
           @blur="passwordTouched = true"
         />
-        <ul id="reg-rules" class="rules" :class="{ 'rules--shown': passwordTouched || form.password }">
-          <li v-for="rule in rules" :key="rule.label" class="rules__item" :class="{ 'rules__item--ok': rule.ok }">
+        <ul class="rules" :class="{ 'rules--shown': passwordTouched || form.password }">
+          <li
+            v-for="rule in rules"
+            :key="rule.label"
+            class="rules__item"
+            :class="{ 'rules__item--ok': rule.ok }"
+          >
             <span class="rules__mark" aria-hidden="true">{{ rule.ok ? '✓' : '·' }}</span>
             {{ rule.label }}
           </li>
         </ul>
-        <p v-if="errors.password" id="reg-pwd-error" class="field__error">{{ errors.password }}</p>
-      </div>
+      </el-form-item>
 
       <div class="form__row">
-        <div class="field">
-          <label class="field__label" for="gender">性别</label>
-          <select id="gender" v-model="form.gender" class="select">
-            <option value="保密">保密</option>
-            <option value="男">男</option>
-            <option value="女">女</option>
-          </select>
-        </div>
+        <el-form-item label="性别">
+          <el-select v-model="form.gender" class="form__control">
+            <el-option label="保密" value="保密" />
+            <el-option label="男" value="男" />
+            <el-option label="女" value="女" />
+          </el-select>
+        </el-form-item>
 
-        <div class="field">
-          <label class="field__label" for="age">年龄</label>
-          <input
-            id="age"
-            v-model.number="form.age"
-            class="input"
-            type="number"
-            min="0"
-            max="150"
-            step="1"
-            :aria-invalid="Boolean(errors.age)"
-            aria-describedby="reg-age-error"
+        <el-form-item label="年龄" :error="errors.age">
+          <el-input-number
+            v-model="form.age"
+            class="form__control"
+            :min="0"
+            :max="150"
+            :step="1"
+            controls-position="right"
           />
-          <p v-if="errors.age" id="reg-age-error" class="field__error">{{ errors.age }}</p>
-        </div>
+        </el-form-item>
       </div>
 
-      <button class="btn btn--primary form__submit" type="submit" :disabled="submitting">
+      <el-button class="form__submit" type="primary" native-type="submit" :loading="submitting">
         {{ submitting ? '创建中…' : '创建并登录' }}
-      </button>
-    </form>
+      </el-button>
+    </el-form>
 
     <template #footer>
       <p class="auth-switch">
@@ -165,27 +147,27 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
-.form {
-  display: grid;
-  gap: 18px;
-}
-
 .form__row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
 }
 
-.form__submit {
-  margin-top: 4px;
+.form__control {
   width: 100%;
+}
+
+.form__submit {
+  width: 100%;
+  margin-top: 4px;
 }
 
 .rules {
   display: none;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 12px;
-  margin: 2px 0 0;
+  width: 100%;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
   font-size: 12px;

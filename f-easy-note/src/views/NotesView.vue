@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError } from '@/api/http'
@@ -64,9 +64,6 @@ const successMsg = ref('')
 const submitting = ref(false)
 const createdNotes = ref<NoteInfo[]>([])
 
-const titleLeft = computed(() => 50 - form.title.length)
-const contentLeft = computed(() => 1000 - form.content.length)
-
 /** 月度任务：选中本月且剩余不足 7 天时给出内联提示（不阻断提交） */
 const monthHint = computed(() => {
   if (form.type !== '月' || !form.planDate) return ''
@@ -84,11 +81,17 @@ const monthHint = computed(() => {
   return ''
 })
 
-function selectType(type: NoteType): void {
-  if (form.type === type) return
-  form.type = type
-  form.planDate = defaultPlanDate(type)
-}
+const pickerType = computed(() => (form.type === '日' ? 'date' : form.type === '月' ? 'month' : 'year'))
+const pickerFormat = computed(() =>
+  form.type === '日' ? 'YYYY-MM-DD' : form.type === '月' ? 'YYYY-MM' : 'YYYY',
+)
+
+watch(
+  () => form.type,
+  (type) => {
+    form.planDate = defaultPlanDate(type)
+  },
+)
 
 /** 把用户选择转换成后端需要的 plan_date */
 function toPlanDate(): string {
@@ -118,14 +121,12 @@ function validate(): boolean {
   else if (content.length > 1000) errors.note_content = '内容最多 1000 个字符'
 
   if (!form.planDate) errors.plan_date = '请选择计划时间'
-  else if (form.type === '年' && !/^\d{4}$/.test(form.planDate)) errors.plan_date = '请输入四位年份'
 
   if (category.length > 15) errors.note_category = '分类最多 15 个字符'
 
   form.items.forEach((item, index) => {
-    const text = item.trim()
     // 空行视为“未填写”，直接忽略；只有真正写了内容才校验长度
-    if (text.length > 200) errors[`items.${index}.content`] = '子项最多 200 个字符'
+    if (item.trim().length > 200) errors[`items.${index}.content`] = '子项最多 200 个字符'
   })
 
   if (Object.keys(errors).length > 0) {
@@ -137,6 +138,10 @@ function validate(): boolean {
 
 function addItem(): void {
   form.items.push('')
+}
+
+function updateItem(index: number, value: string): void {
+  form.items[index] = value
 }
 
 function removeItem(index: number): void {
@@ -203,7 +208,6 @@ async function handleLogout(): Promise<void> {
 function formatTime(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  const pad = (num: number) => String(num).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
@@ -227,10 +231,12 @@ onMounted(() => {
         <template v-if="auth.user">
           <div class="account__text">
             <p class="account__name">{{ auth.user.account_name }}</p>
-            <p class="account__meta">账号 {{ auth.user.account }} · {{ auth.user.gender }} · {{ auth.user.age }} 岁</p>
+            <p class="account__meta">
+              账号 {{ auth.user.account }} · {{ auth.user.gender }} · {{ auth.user.age }} 岁
+            </p>
           </div>
-          <button class="btn btn--quiet" type="button" @click="router.push('/playground')">测试页</button>
-          <button class="btn btn--quiet" type="button" @click="handleLogout">退出</button>
+          <el-button text @click="router.push('/playground')">测试页</el-button>
+          <el-button text @click="handleLogout">退出</el-button>
         </template>
         <p v-else-if="auth.loadingUser" class="account__meta">加载中…</p>
         <p v-else class="account__meta">未获取到用户信息</p>
@@ -244,167 +250,89 @@ onMounted(() => {
           <p class="sheet__hint">想到什么就先记下来，标题必填，其余可以留空。</p>
         </div>
 
-        <p v-if="formError" class="alert alert--danger" role="alert">{{ formError }}</p>
-        <p v-else-if="successMsg" class="alert alert--ok" role="status">{{ successMsg }}</p>
+        <el-alert v-if="formError" :title="formError" type="error" :closable="false" show-icon />
+        <el-alert v-else-if="successMsg" :title="successMsg" type="success" :closable="false" show-icon />
 
-        <form class="composer" novalidate @submit.prevent="submit">
-          <div class="field">
-            <label class="field__label" for="note_title">
-              标题
-              <span class="field__hint">{{ titleLeft }} 字可用</span>
-            </label>
-            <input
-              id="note_title"
+        <el-form class="composer" label-position="top" @submit.prevent="submit">
+          <el-form-item label="标题" :error="errors.note_title">
+            <el-input
               v-model="form.title"
-              class="input"
-              type="text"
               maxlength="50"
+              show-word-limit
+              clearable
               placeholder="例如：周五下班前要完成的事"
-              :aria-invalid="Boolean(errors.note_title)"
-              aria-describedby="note-title-error"
             />
-            <p v-if="errors.note_title" id="note-title-error" class="field__error">{{ errors.note_title }}</p>
-          </div>
+          </el-form-item>
 
           <div class="row">
-            <div class="field">
-              <span class="field__label">类型</span>
-              <div class="segmented" role="radiogroup" aria-label="记事簿类型">
-                <button
-                  v-for="type in NOTE_TYPES"
-                  :key="type"
-                  class="segmented__item"
-                  :class="{ 'segmented__item--active': form.type === type }"
-                  type="button"
-                  role="radio"
-                  :aria-checked="form.type === type"
-                  @click="selectType(type)"
-                >
+            <el-form-item label="类型">
+              <el-radio-group v-model="form.type">
+                <el-radio-button v-for="type in NOTE_TYPES" :key="type" :value="type">
                   {{ type }}
-                </button>
-              </div>
-            </div>
+                </el-radio-button>
+              </el-radio-group>
+            </el-form-item>
 
-            <div class="field">
-              <label class="field__label" for="note_category">
-                分类
-                <span class="field__hint">可选，≤15 字</span>
-              </label>
-              <input
-                id="note_category"
+            <el-form-item label="分类" :error="errors.note_category">
+              <el-input
                 v-model="form.category"
-                class="input"
-                type="text"
-                maxlength="30"
+                maxlength="15"
+                show-word-limit
+                clearable
                 placeholder="工作 / 生活 / 灵感"
-                :aria-invalid="Boolean(errors.note_category)"
-                aria-describedby="note-category-error"
               />
-              <p v-if="errors.note_category" id="note-category-error" class="field__error">
-                {{ errors.note_category }}
-              </p>
-            </div>
+            </el-form-item>
           </div>
 
-          <div class="field">
-            <label class="field__label" for="plan_date">计划时间</label>
-            <input
-              v-if="form.type === '日'"
-              id="plan_date"
+          <el-form-item label="计划时间" :error="errors.plan_date">
+            <el-date-picker
               v-model="form.planDate"
-              class="input"
-              type="date"
-              :aria-invalid="Boolean(errors.plan_date)"
+              class="picker"
+              :type="pickerType"
+              :value-format="pickerFormat"
+              :placeholder="form.type === '年' ? '选择年份' : '选择日期'"
             />
-            <input
-              v-else-if="form.type === '月'"
-              id="plan_date"
-              v-model="form.planDate"
-              class="input"
-              type="month"
-              :aria-invalid="Boolean(errors.plan_date)"
-            />
-            <input
-              v-else
-              id="plan_date"
-              v-model="form.planDate"
-              class="input"
-              type="number"
-              min="1970"
-              max="2100"
-              placeholder="例如 2026"
-              :aria-invalid="Boolean(errors.plan_date)"
-            />
-            <p v-if="monthHint" class="field__hint">{{ monthHint }}</p>
-            <p v-if="errors.plan_date" class="field__error">{{ errors.plan_date }}</p>
-          </div>
+            <p v-if="monthHint" class="hint">{{ monthHint }}</p>
+          </el-form-item>
 
-          <div class="field">
-            <label class="field__label" for="note_content">
-              内容
-              <span class="field__hint">{{ contentLeft }} 字可用</span>
-            </label>
-            <textarea
-              id="note_content"
+          <el-form-item label="内容" :error="errors.note_content">
+            <el-input
               v-model="form.content"
-              class="textarea"
+              type="textarea"
+              :rows="5"
               maxlength="1000"
+              show-word-limit
               placeholder="写下具体内容…"
-              :aria-invalid="Boolean(errors.note_content)"
-              aria-describedby="note-content-error"
             />
-            <p v-if="errors.note_content" id="note-content-error" class="field__error">
-              {{ errors.note_content }}
-            </p>
-          </div>
+          </el-form-item>
 
-          <fieldset class="items">
-            <legend class="field__label">
-              子项
-              <span class="field__hint">可选，按添加顺序保存</span>
-            </legend>
-
-            <div v-for="(item, index) in form.items" :key="index" class="items__row">
-              <span class="items__index" aria-hidden="true">{{ index + 1 }}</span>
-              <div class="items__input">
-                <input
-                  v-model="form.items[index]"
-                  class="input"
-                  type="text"
-                  maxlength="200"
-                  :placeholder="`子项 ${index + 1}`"
-                  :aria-invalid="Boolean(itemError(index))"
-                  :aria-label="`子项 ${index + 1} 内容`"
-                />
-                <p v-if="itemError(index)" class="field__error">{{ itemError(index) }}</p>
+          <el-form-item label="子项">
+            <div class="items">
+              <div v-for="(item, index) in form.items" :key="index" class="items__row">
+                <span class="items__index" aria-hidden="true">{{ index + 1 }}</span>
+                <div class="items__field">
+                  <el-input
+                    :model-value="item"
+                    maxlength="200"
+                    :placeholder="`子项 ${index + 1}`"
+                    @update:model-value="(value: string) => updateItem(index, value)"
+                  />
+                  <p v-if="itemError(index)" class="item-error">{{ itemError(index) }}</p>
+                </div>
+                <el-button text type="danger" @click="removeItem(index)">删除</el-button>
               </div>
-              <button
-                class="btn btn--quiet items__remove"
-                type="button"
-                :aria-label="`删除子项 ${index + 1}`"
-                @click="removeItem(index)"
-              >
-                删除
-              </button>
+
+              <p v-if="form.items.length === 0" class="hint">暂无子项，可按需添加</p>
+
+              <el-button plain class="items__add" @click="addItem">+ 添加子项</el-button>
             </div>
-
-            <p v-if="form.items.length === 0" class="field__hint">暂无子项，可按需添加</p>
-
-            <button class="btn btn--ghost items__add" type="button" @click="addItem">+ 添加子项</button>
-          </fieldset>
+          </el-form-item>
 
           <div class="composer__foot">
-            <label class="toggle">
-              <input v-model="form.isPublic" type="checkbox" class="toggle__input" />
-              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb" /></span>
-              <span class="toggle__label">公开这则记事</span>
-            </label>
-
-            <button class="btn btn--primary" type="submit" :disabled="submitting">
-              {{ submitting ? '保存中…' : '保存笔记' }}
-            </button>
+            <el-switch v-model="form.isPublic" active-text="公开这则记事" />
+            <el-button type="primary" native-type="submit" :loading="submitting">保存笔记</el-button>
           </div>
-        </form>
+        </el-form>
       </section>
 
       <aside class="log" aria-labelledby="log-title">
@@ -413,21 +341,24 @@ onMounted(() => {
           <span class="log__count">{{ createdNotes.length }}</span>
         </div>
 
-        <p v-if="createdNotes.length === 0" class="log__empty">
-          还没有新建记录。<br />
-          后端目前只提供创建接口，这里展示的是本次会话保存成功的记事簿。
-        </p>
+        <el-empty
+          v-if="createdNotes.length === 0"
+          description="还没有新建记录"
+          :image-size="72"
+        >
+          <p class="log__empty">后端目前只提供创建接口，这里展示本次会话保存成功的记事簿。</p>
+        </el-empty>
 
         <ul v-else class="log__list">
           <li v-for="note in createdNotes" :key="note.id" class="log__item card">
             <div class="log__item-head">
               <h3 class="log__item-title">{{ note.note_title }}</h3>
-              <span v-if="note.is_public" class="badge">公开</span>
+              <el-tag v-if="note.is_public" size="small" type="danger" effect="plain">公开</el-tag>
             </div>
             <p class="log__item-meta">
               {{ note.note_type }} ·
-              {{ note.period_start === note.period_end ? note.period_start : `${note.period_start} ~ ${note.period_end}` }} ·
-              {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
+              {{ note.period_start === note.period_end ? note.period_start : `${note.period_start} ~ ${note.period_end}` }}
+              · {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
             </p>
             <p class="log__item-content">{{ note.note_content }}</p>
             <p v-if="note.items.length" class="log__item-items">
@@ -441,19 +372,25 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 视口高度收敛：整页不滚动，左右两栏各自内部滚动 */
 .shell {
-  min-height: 100vh;
-  padding: 0 0 64px;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .topbar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
+  width: 100%;
   max-width: 1160px;
   margin: 0 auto;
-  padding: 24px 28px 18px;
+  padding: 20px 28px 16px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -492,7 +429,7 @@ onMounted(() => {
 .account {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   text-align: right;
 }
 
@@ -506,19 +443,23 @@ onMounted(() => {
 }
 
 .layout {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   gap: 24px;
+  width: 100%;
   max-width: 1160px;
-  margin: 28px auto 0;
-  padding: 0 28px;
-  align-items: start;
+  margin: 0 auto;
+  padding: 20px 28px 24px;
+  overflow: hidden;
 }
 
 .sheet {
-  padding: 28px 30px 30px;
   position: relative;
-  overflow: hidden;
+  min-height: 0;
+  padding: 24px 28px 28px;
+  overflow-y: auto;
 }
 
 .sheet::before {
@@ -530,7 +471,7 @@ onMounted(() => {
 }
 
 .sheet__head {
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .sheet__title {
@@ -544,9 +485,7 @@ onMounted(() => {
 }
 
 .composer {
-  display: grid;
-  gap: 18px;
-  margin-top: 16px;
+  margin-top: 8px;
 }
 
 .row {
@@ -555,42 +494,21 @@ onMounted(() => {
   gap: 16px;
 }
 
-.segmented {
-  display: inline-flex;
-  padding: 3px;
-  background: var(--paper);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  gap: 2px;
+.picker {
+  width: 100%;
 }
 
-.segmented__item {
-  padding: 6px 18px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--ink-soft);
-  transition: background-color 140ms var(--ease), color 140ms var(--ease);
-}
-
-.segmented__item:hover {
-  color: var(--ink);
-}
-
-.segmented__item--active {
-  background: var(--paper-raised);
-  color: var(--accent);
-  box-shadow: 0 1px 2px rgba(31, 28, 23, 0.12);
+.hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-faint);
 }
 
 .items {
-  margin: 0;
-  padding: 0;
-  border: 0;
   display: grid;
   gap: 10px;
+  width: 100%;
 }
 
 .items__row {
@@ -601,91 +519,45 @@ onMounted(() => {
 }
 
 .items__index {
-  padding-top: 9px;
+  padding-top: 6px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink-faint);
   text-align: center;
 }
 
-.items__input {
+.items__field {
   display: grid;
   gap: 4px;
 }
 
-.items__remove {
-  margin-top: 1px;
+.item-error {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-color-danger);
 }
 
 .items__add {
   justify-self: start;
-  padding: 6px 12px;
-  font-size: 13px;
 }
 
 .composer__foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
-  padding-top: 18px;
+  padding-top: 16px;
   border-top: 1px dashed var(--line-strong);
-}
-
-.toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  font-size: 13.5px;
-  color: var(--ink-soft);
-}
-
-.toggle__input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-
-.toggle__track {
-  width: 38px;
-  height: 22px;
-  border-radius: 999px;
-  background: var(--line-strong);
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  transition: background-color 160ms var(--ease);
-}
-
-.toggle__thumb {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--paper-raised);
-  box-shadow: 0 1px 2px rgba(31, 28, 23, 0.25);
-  transition: transform 160ms var(--ease);
-}
-
-.toggle__input:checked + .toggle__track {
-  background: var(--accent);
-}
-
-.toggle__input:checked + .toggle__track .toggle__thumb {
-  transform: translateX(16px);
-}
-
-.toggle__input:focus-visible + .toggle__track {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .log {
   display: grid;
+  align-content: start;
   gap: 14px;
-  position: sticky;
-  top: 24px;
+  min-height: 0;
+  padding-right: 4px;
+  overflow-y: auto;
 }
 
 .log__head {
@@ -707,12 +579,9 @@ onMounted(() => {
 }
 
 .log__empty {
-  padding: 22px 18px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-md);
   font-size: 13px;
-  color: var(--ink-faint);
   line-height: 1.9;
+  color: var(--ink-faint);
 }
 
 .log__list {
@@ -734,40 +603,31 @@ onMounted(() => {
 }
 
 .log__item-title {
-  font-size: 15.5px;
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  font-size: 15.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.badge {
-  flex: none;
-  padding: 1px 7px;
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  font-size: 11px;
-  color: var(--accent);
-}
-
 .log__item-meta {
   margin-top: 2px;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--ink-faint);
-  font-family: var(--font-mono);
 }
 
 .log__item-content {
+  display: -webkit-box;
   margin-top: 8px;
+  overflow: hidden;
   font-size: 13.5px;
   color: var(--ink-soft);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  line-clamp: 3;
+  -webkit-line-clamp: 3;
 }
 
 .log__item-items {
@@ -778,42 +638,42 @@ onMounted(() => {
   color: var(--ink-faint);
 }
 
+/* 窄屏回归自然文档流，允许页面整体滚动 */
 @media (max-width: 960px) {
-  .layout {
-    grid-template-columns: 1fr;
+  .shell {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
   }
 
+  .layout {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .sheet,
   .log {
-    position: static;
+    overflow: visible;
   }
 }
 
 @media (max-width: 600px) {
   .topbar {
     flex-wrap: wrap;
-    padding: 18px 18px 14px;
+    padding: 16px 18px 12px;
   }
 
   .layout {
-    padding: 0 18px;
-    margin-top: 20px;
+    padding: 16px 18px 24px;
   }
 
   .sheet {
-    padding: 22px 20px 24px;
+    padding: 20px 18px 22px;
   }
 
   .row {
     grid-template-columns: 1fr;
-  }
-
-  .composer__foot {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .composer__foot .btn--primary {
-    width: 100%;
   }
 
   .account {

@@ -28,6 +28,38 @@
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
+/* ---------- Element Plus 主题映射：让组件落到纸本配色上 ---------- */
+/* 按需引入时组件样式晚于本文件加载，用 :root:root 提高优先级确保覆盖生效 */
+:root:root {
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: #c97662;
+  --el-color-primary-light-5: #d9a196;
+  --el-color-primary-light-7: #e8c3bb;
+  --el-color-primary-light-8: #f0d5cf;
+  --el-color-primary-light-9: var(--accent-soft);
+  --el-color-primary-dark-2: #8d3623;
+
+  --el-color-success: var(--ok);
+  --el-color-success-light-9: var(--ok-soft);
+  --el-color-danger: var(--danger);
+  --el-color-danger-light-9: var(--danger-soft);
+
+  --el-font-family: var(--font-body);
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--ink-soft);
+  --el-text-color-secondary: var(--ink-faint);
+  --el-text-color-placeholder: var(--ink-faint);
+  --el-border-color: var(--line-strong);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line);
+  --el-bg-color: var(--paper-raised);
+  --el-bg-color-overlay: var(--paper-raised);
+  --el-fill-color-blank: var(--paper-raised);
+  --el-fill-color-light: var(--paper);
+  --el-border-radius-base: var(--radius-sm);
+  --el-box-shadow-light: var(--shadow-soft);
+}
+
 *,
 *::before,
 *::after {
@@ -37,7 +69,7 @@
 html,
 body,
 #app {
-  min-height: 100%;
+  height: 100%;
 }
 
 body {
@@ -98,152 +130,78 @@ select {
   color: var(--ink);
 }
 
-/* ---------- 通用控件 ---------- */
-
-.field {
-  display: grid;
-  gap: 6px;
+/* ---------- 全局滚动条：细圆角、无两端箭头 ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 132, 119, 0.45) transparent;
 }
 
-.field__label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+/* 隐藏滚动条两端的箭头按钮 */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: rgba(140, 132, 119, 0.4);
+  background-clip: content-box;
+  transition: background-color 140ms var(--ease);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(140, 132, 119, 0.65);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------- Element Plus 细节对齐 ---------- */
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  background-color: var(--paper-raised);
+}
+
+.el-textarea__inner {
+  line-height: 1.7;
+  padding: 8px 12px;
+}
+
+.el-form-item__label {
   font-weight: 600;
+  font-size: 13px;
   letter-spacing: 0.04em;
   color: var(--ink-soft);
 }
 
-.field__hint {
-  font-weight: 400;
-  font-size: 12px;
-  color: var(--ink-faint);
-  letter-spacing: 0;
+.el-form-item {
+  margin-bottom: 18px;
 }
 
-.field__error {
-  font-size: 12.5px;
-  color: var(--danger);
+.el-alert {
+  margin-bottom: 16px;
 }
 
-.input,
-.textarea,
-.select {
-  width: 100%;
-  padding: 9px 12px;
-  background: var(--paper-raised);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
-}
-
-.input:hover,
-.textarea:hover,
-.select:hover {
-  border-color: var(--ink-faint);
-}
-
-.input:focus,
-.textarea:focus,
-.select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(176, 67, 44, 0.14);
-}
-
-.input[aria-invalid='true'],
-.textarea[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.textarea {
-  resize: vertical;
-  min-height: 108px;
-  line-height: 1.7;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 120ms var(--ease), background-color 140ms var(--ease),
-    border-color 140ms var(--ease), color 140ms var(--ease);
-}
-
-.btn:active {
-  transform: translateY(1px);
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-  transform: none;
-}
-
-.btn--primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.btn--primary:hover:not(:disabled) {
-  background: #993a26;
-}
-
-.btn--ghost {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--ink-soft);
-}
-
-.btn--ghost:hover:not(:disabled) {
-  border-color: var(--ink-faint);
-  color: var(--ink);
-}
-
-.btn--quiet {
-  background: transparent;
-  padding: 6px 10px;
-  color: var(--ink-faint);
-  font-weight: 500;
-}
-
-.btn--quiet:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
+/* ---------- 通用容器 ---------- */
 
 .card {
   background: var(--paper-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-soft);
-}
-
-.alert {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 13.5px;
-  border: 1px solid transparent;
-}
-
-.alert--danger {
-  background: var(--danger-soft);
-  border-color: #e7c3bd;
-  color: var(--danger);
-}
-
-.alert--ok {
-  background: var(--ok-soft);
-  border-color: #c6dccd;
-  color: var(--ok);
 }
 
 .sr-only {
