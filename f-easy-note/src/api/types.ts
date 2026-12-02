@@ -35,6 +35,8 @@ export interface CreateNoteReq {
   note_title: string
   note_content: string
   note_type: NoteType
+  /** 计划日期：日类型传 YYYY-MM-DD，月传 YYYY-MM-01，年传 YYYY-01-01 */
+  plan_date: string
   is_public: boolean
   note_category: string | null
   items: CreateNoteItemReq[]
@@ -53,6 +55,8 @@ export interface NoteInfo {
   note_title: string
   note_content: string
   note_type: NoteType
+  period_start: string
+  period_end: string
   note_category: string | null
   is_public: boolean
   is_done: boolean

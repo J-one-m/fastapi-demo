@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import ClassVar
 
 
@@ -22,6 +22,7 @@ class CreateNoteReq(BaseModel):
     note_title: str = Field(..., min_length=1, max_length=50, description="记事簿标题")
     note_content: str = Field(..., min_length=1, max_length=1000, description="记事簿内容")
     note_type: NoteType = Field(default=NoteType.DAY, description="记事簿类型") #年月日三种类型
+    plan_date: date = Field(..., description="计划日期：类型为日时传当天，月/年传对应月份或年份中的任意一天")
     # note_creator_name: str = Field(..., min_length=2, max_length=12, description="记事簿创建者姓名")
     is_public: bool = Field(default=False, description="是否公开")
     # is_done: bool = Field(default=False, description="是否完成")
@@ -62,6 +63,8 @@ class NoteInfo(BaseModel):
     note_title: str = Field(description="记事簿标题")
     note_content: str = Field(description="记事簿内容")
     note_type: NoteType = Field(description="记事簿类型")
+    period_start: date = Field(description="计划开始日（含）")
+    period_end: date = Field(description="计划截止日（含）")
     note_category: str | None = Field(default=None, description="记事簿所属分类")
     is_public: bool = Field(description="是否公开")
     is_done: bool = Field(description="是否完成")

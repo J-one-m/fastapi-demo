@@ -12,10 +12,47 @@ const router = useRouter()
 
 const NOTE_TYPES: NoteType[] = ['年', '月', '日']
 
+function pad(num: number): string {
+  return String(num).padStart(2, '0')
+}
+
+function todayISO(now = new Date()): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+function monthISO(now = new Date()): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
+}
+
+function yearISO(now = new Date()): string {
+  return String(now.getFullYear())
+}
+
+/** 距本月最后一天还剩几天（不含今天） */
+function daysLeftInMonth(now = new Date()): number {
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  return lastDay - now.getDate()
+}
+
+/** 按类型给出默认计划时间：月类型剩余不足 7 天时默认下个月 */
+function defaultPlanDate(type: NoteType): string {
+  if (type === '日') return todayISO()
+  if (type === '月') {
+    if (daysLeftInMonth() < 7) {
+      const next = new Date()
+      next.setMonth(next.getMonth() + 1, 1)
+      return monthISO(next)
+    }
+    return monthISO()
+  }
+  return yearISO()
+}
+
 const form = reactive({
   title: '',
   content: '',
   type: '日' as NoteType,
+  planDate: defaultPlanDate('日'),
   category: '',
   isPublic: false,
   items: [] as string[],
@@ -29,6 +66,36 @@ const createdNotes = ref<NoteInfo[]>([])
 
 const titleLeft = computed(() => 50 - form.title.length)
 const contentLeft = computed(() => 1000 - form.content.length)
+
+/** 月度任务：选中本月且剩余不足 7 天时给出内联提示（不阻断提交） */
+const monthHint = computed(() => {
+  if (form.type !== '月' || !form.planDate) return ''
+  const [yearStr, monthStr] = form.planDate.split('-')
+  const year = Number(yearStr)
+  const month = Number(monthStr)
+  const now = new Date()
+  if (year !== now.getFullYear() || month !== now.getMonth() + 1) return ''
+
+  const lastDay = new Date(year, month, 0).getDate()
+  const left = lastDay - now.getDate()
+  if (left <= 0) return '今天是本月最后一天，确定创建本月任务吗？'
+  if (left <= 4) return `距离本月底仅剩 ${left} 天，建议改为下个月`
+  if (left <= 7) return `距离本月底还剩 ${left} 天，请确认是否来得及完成`
+  return ''
+})
+
+function selectType(type: NoteType): void {
+  if (form.type === type) return
+  form.type = type
+  form.planDate = defaultPlanDate(type)
+}
+
+/** 把用户选择转换成后端需要的 plan_date */
+function toPlanDate(): string {
+  if (form.type === '月') return `${form.planDate}-01`
+  if (form.type === '年') return `${form.planDate}-01-01`
+  return form.planDate
+}
 
 function clearErrors(): void {
   Object.keys(errors).forEach((key) => delete errors[key])
@@ -49,6 +116,9 @@ function validate(): boolean {
 
   if (!content) errors.note_content = '请填写内容'
   else if (content.length > 1000) errors.note_content = '内容最多 1000 个字符'
+
+  if (!form.planDate) errors.plan_date = '请选择计划时间'
+  else if (form.type === '年' && !/^\d{4}$/.test(form.planDate)) errors.plan_date = '请输入四位年份'
 
   if (category.length > 15) errors.note_category = '分类最多 15 个字符'
 
@@ -77,6 +147,7 @@ function resetForm(): void {
   form.title = ''
   form.content = ''
   form.type = '日'
+  form.planDate = defaultPlanDate('日')
   form.category = ''
   form.isPublic = false
   form.items = []
@@ -95,6 +166,7 @@ async function submit(): Promise<void> {
       note_title: form.title.trim(),
       note_content: form.content.trim(),
       note_type: form.type,
+      plan_date: toPlanDate(),
       is_public: form.isPublic,
       note_category: form.category.trim() || null,
       items: form.items
@@ -157,6 +229,7 @@ onMounted(() => {
             <p class="account__name">{{ auth.user.account_name }}</p>
             <p class="account__meta">账号 {{ auth.user.account }} · {{ auth.user.gender }} · {{ auth.user.age }} 岁</p>
           </div>
+          <button class="btn btn--quiet" type="button" @click="router.push('/playground')">测试页</button>
           <button class="btn btn--quiet" type="button" @click="handleLogout">退出</button>
         </template>
         <p v-else-if="auth.loadingUser" class="account__meta">加载中…</p>
@@ -205,7 +278,7 @@ onMounted(() => {
                   type="button"
                   role="radio"
                   :aria-checked="form.type === type"
-                  @click="form.type = type"
+                  @click="selectType(type)"
                 >
                   {{ type }}
                 </button>
@@ -231,6 +304,39 @@ onMounted(() => {
                 {{ errors.note_category }}
               </p>
             </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="plan_date">计划时间</label>
+            <input
+              v-if="form.type === '日'"
+              id="plan_date"
+              v-model="form.planDate"
+              class="input"
+              type="date"
+              :aria-invalid="Boolean(errors.plan_date)"
+            />
+            <input
+              v-else-if="form.type === '月'"
+              id="plan_date"
+              v-model="form.planDate"
+              class="input"
+              type="month"
+              :aria-invalid="Boolean(errors.plan_date)"
+            />
+            <input
+              v-else
+              id="plan_date"
+              v-model="form.planDate"
+              class="input"
+              type="number"
+              min="1970"
+              max="2100"
+              placeholder="例如 2026"
+              :aria-invalid="Boolean(errors.plan_date)"
+            />
+            <p v-if="monthHint" class="field__hint">{{ monthHint }}</p>
+            <p v-if="errors.plan_date" class="field__error">{{ errors.plan_date }}</p>
           </div>
 
           <div class="field">
@@ -319,7 +425,9 @@ onMounted(() => {
               <span v-if="note.is_public" class="badge">公开</span>
             </div>
             <p class="log__item-meta">
-              {{ note.note_type }} · {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
+              {{ note.note_type }} ·
+              {{ note.period_start === note.period_end ? note.period_start : `${note.period_start} ~ ${note.period_end}` }} ·
+              {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
             </p>
             <p class="log__item-content">{{ note.note_content }}</p>
             <p v-if="note.items.length" class="log__item-items">

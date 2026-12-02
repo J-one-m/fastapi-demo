@@ -25,6 +25,11 @@ const router = createRouter({
       meta: { guestOnly: true },
     },
     {
+      path: '/playground',
+      name: 'playground',
+      component: () => import('@/views/PlaygroundView.vue'),
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },
