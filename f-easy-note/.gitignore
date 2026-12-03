@@ -37,3 +37,7 @@ __screenshots__/
 
 # Vite
 *.timestamp-*-*.mjs
+
+# 自动生成（unplugin-auto-import / unplugin-vue-components）
+src/types/auto-imports.d.ts
+src/types/components.d.ts

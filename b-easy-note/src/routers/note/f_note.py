@@ -37,7 +37,7 @@ async def create_note(
     # 1. 由类型和用户选择算出计划区间，客户端不直接传区间
     period_start, period_end = _resolve_period(req.note_type, req.plan_date)
 
-    # 2. 构造主表对象：去掉items（为嵌套结构）和plan_date（非数据库列）
+    # 2. 构造主表对象：去掉items（为嵌套结构）和plan_date（非数据库列），将Pydantic模型转换为ORM对象
     note_data = req.model_dump(exclude={"items", "plan_date"})
     note = Note(
         **note_data,
