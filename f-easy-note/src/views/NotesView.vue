@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError } from '@/api/http'
-import { createNote } from '@/api/notes'
+import { createNote, queryNotes } from '@/api/notes'
 import type { NoteInfo, NoteType } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 
@@ -63,6 +63,88 @@ const formError = ref('')
 const successMsg = ref('')
 const submitting = ref(false)
 const createdNotes = ref<NoteInfo[]>([])
+
+// ---------- 记事簿查询 ----------
+const panel = ref<'created' | 'query'>('created')
+
+const query = reactive({
+  title: '',
+  type: '' as NoteType | '',
+  category: '',
+  isDone: '' as '' | 'true' | 'false',
+  completeFrom: null as string | null,
+  completeTo: null as string | null,
+  pageSize: 10,
+})
+
+const PAGE_SIZE_OPTIONS = [10, 20, 50]
+
+const queryPage = ref(1)
+const queryTotal = ref(0)
+const queryItems = ref<NoteInfo[]>([])
+const querying = ref(false)
+const queryError = ref('')
+const hasQueried = ref(false)
+
+const totalPages = computed(() => Math.max(1, Math.ceil(queryTotal.value / query.pageSize)))
+
+async function loadNotes(page = 1): Promise<void> {
+  if (querying.value) return
+  querying.value = true
+  queryError.value = ''
+  try {
+    const result = await queryNotes({
+      page,
+      page_size: query.pageSize,
+      note_title: query.title.trim() || null,
+      note_type: query.type || null,
+      note_category: query.category.trim() || null,
+      is_done: query.isDone === '' ? null : query.isDone === 'true',
+      complete_from: query.completeFrom || null,
+      complete_to: query.completeTo || null,
+    })
+    // 后端查询逻辑尚未实现时 data 为 null，这里先兜底，避免页面报错
+    if (!result) {
+      queryItems.value = []
+      queryTotal.value = 0
+      queryError.value = '后端 /notes/query 暂未返回分页数据'
+      return
+    }
+    queryItems.value = result.items
+    queryTotal.value = result.total
+    queryPage.value = result.page
+  } catch (error) {
+    queryItems.value = []
+    queryTotal.value = 0
+    if (error instanceof ApiError) {
+      queryError.value = error.message
+      if (error.status === 401) {
+        auth.clearSession()
+        await router.replace({ name: 'login' })
+      }
+    } else {
+      queryError.value = '查询失败，请稍后再试'
+    }
+  } finally {
+    hasQueried.value = true
+    querying.value = false
+  }
+}
+
+function resetQuery(): void {
+  query.title = ''
+  query.type = ''
+  query.category = ''
+  query.isDone = ''
+  query.completeFrom = null
+  query.completeTo = null
+  query.pageSize = 10
+  queryPage.value = 1
+  queryTotal.value = 0
+  queryItems.value = []
+  queryError.value = ''
+  hasQueried.value = false
+}
 
 /** 月度任务：选中本月且剩余不足 7 天时给出内联提示（不阻断提交） */
 const monthHint = computed(() => {
@@ -336,36 +418,141 @@ onMounted(() => {
       </section>
 
       <aside class="log" aria-labelledby="log-title">
-        <div class="log__head">
-          <h2 id="log-title" class="log__title">本次记录</h2>
-          <span class="log__count">{{ createdNotes.length }}</span>
-        </div>
-
-        <el-empty
-          v-if="createdNotes.length === 0"
-          description="还没有新建记录"
-          :image-size="72"
-        >
-          <p class="log__empty">后端目前只提供创建接口，这里展示本次会话保存成功的记事簿。</p>
-        </el-empty>
-
-        <ul v-else class="log__list">
-          <li v-for="note in createdNotes" :key="note.id" class="log__item card">
-            <div class="log__item-head">
-              <h3 class="log__item-title">{{ note.note_title }}</h3>
-              <el-tag v-if="note.is_public" size="small" type="danger" effect="plain">公开</el-tag>
+        <el-tabs v-model="panel" class="log__tabs">
+          <el-tab-pane label="本次记录" name="created">
+            <div class="log__head">
+              <h2 id="log-title" class="log__title">本次记录</h2>
+              <span class="log__count">{{ createdNotes.length }}</span>
             </div>
-            <p class="log__item-meta">
-              {{ note.note_type }} ·
-              {{ note.period_start === note.period_end ? note.period_start : `${note.period_start} ~ ${note.period_end}` }}
-              · {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
-            </p>
-            <p class="log__item-content">{{ note.note_content }}</p>
-            <p v-if="note.items.length" class="log__item-items">
-              {{ note.items.map((item) => item.content).join(' / ') }}
-            </p>
-          </li>
-        </ul>
+
+            <el-empty
+              v-if="createdNotes.length === 0"
+              description="还没有新建记录"
+              :image-size="72"
+            >
+              <p class="log__empty">这里展示本次会话保存成功的记事簿。</p>
+            </el-empty>
+
+            <ul v-else class="log__list">
+              <li v-for="note in createdNotes" :key="note.id" class="log__item card">
+                <div class="log__item-head">
+                  <h3 class="log__item-title">{{ note.note_title }}</h3>
+                  <el-tag v-if="note.is_public" size="small" type="danger" effect="plain">公开</el-tag>
+                </div>
+                <p class="log__item-meta">
+                  {{ note.note_type }} ·
+                  {{ note.period_start === note.period_end ? note.period_start : `${note.period_start} ~ ${note.period_end}` }}
+                  · {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
+                </p>
+                <p class="log__item-content">{{ note.note_content }}</p>
+                <p v-if="note.items.length" class="log__item-items">
+                  {{ note.items.map((item) => item.content).join(' / ') }}
+                </p>
+              </li>
+            </ul>
+          </el-tab-pane>
+
+          <el-tab-pane label="查询记事簿" name="query" lazy>
+            <el-form class="query" label-position="top" @submit.prevent="loadNotes(1)">
+              <div class="query__grid">
+                <el-form-item label="标题">
+                  <el-input v-model="query.title" maxlength="50" clearable placeholder="按标题搜索" />
+                </el-form-item>
+                <el-form-item label="类型">
+                  <el-select v-model="query.type" clearable placeholder="全部">
+                    <el-option v-for="type in NOTE_TYPES" :key="type" :label="type" :value="type" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="分类">
+                  <el-input v-model="query.category" maxlength="15" clearable placeholder="如 工作" />
+                </el-form-item>
+                <el-form-item label="状态">
+                  <el-select v-model="query.isDone">
+                    <el-option label="全部" value="" />
+                    <el-option label="未完成" value="false" />
+                    <el-option label="已完成" value="true" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="完成时间起">
+                  <el-date-picker
+                    v-model="query.completeFrom"
+                    type="datetime"
+                    value-format="YYYY-MM-DDTHH:mm:ss"
+                    placeholder="不限"
+                  />
+                </el-form-item>
+                <el-form-item label="完成时间止">
+                  <el-date-picker
+                    v-model="query.completeTo"
+                    type="datetime"
+                    value-format="YYYY-MM-DDTHH:mm:ss"
+                    placeholder="不限"
+                  />
+                </el-form-item>
+              </div>
+
+              <div class="query__actions">
+                <el-select v-model.number="query.pageSize" class="query__size">
+                  <el-option
+                    v-for="size in PAGE_SIZE_OPTIONS"
+                    :key="size"
+                    :label="`每页 ${size} 条`"
+                    :value="size"
+                  />
+                </el-select>
+                <el-button type="primary" native-type="submit" :loading="querying">查询</el-button>
+                <el-button @click="resetQuery">重置</el-button>
+              </div>
+            </el-form>
+
+            <el-alert v-if="queryError" :title="queryError" type="error" :closable="false" show-icon />
+
+            <el-empty v-else-if="!hasQueried" description="设置条件后点击查询" :image-size="60" />
+            <el-empty v-else-if="queryItems.length === 0" description="没有符合条件的记录" :image-size="60" />
+
+            <template v-else>
+              <div class="log__head">
+                <span class="log__title">查询结果</span>
+                <span class="log__count">共 {{ queryTotal }} 条</span>
+              </div>
+
+              <ul class="log__list">
+                <li v-for="note in queryItems" :key="note.id" class="log__item card">
+                  <div class="log__item-head">
+                    <h3 class="log__item-title">{{ note.note_title }}</h3>
+                    <el-tag v-if="note.is_public" size="small" type="danger" effect="plain">公开</el-tag>
+                    <el-tag size="small" :type="note.is_done ? 'success' : 'info'" effect="plain">
+                      {{ note.is_done ? '已完成' : '未完成' }}
+                    </el-tag>
+                  </div>
+                  <p class="log__item-meta">
+                    {{ note.note_type }} ·
+                    {{ note.period_start === note.period_end ? note.period_start : `${note.period_start} ~ ${note.period_end}` }}
+                    · {{ note.note_category || '未分类' }} · {{ formatTime(note.create_time) }}
+                  </p>
+                  <p class="log__item-content">{{ note.note_content }}</p>
+                  <p v-if="note.items.length" class="log__item-items">
+                    {{ note.items.map((item) => item.content).join(' / ') }}
+                  </p>
+                </li>
+              </ul>
+
+              <div class="pager">
+                <el-button size="small" :disabled="queryPage <= 1 || querying" @click="loadNotes(queryPage - 1)">
+                  上一页
+                </el-button>
+                <span class="pager__text">{{ queryPage }} / {{ totalPages }}</span>
+                <el-button
+                  size="small"
+                  :disabled="queryPage >= totalPages || querying"
+                  @click="loadNotes(queryPage + 1)"
+                >
+                  下一页
+                </el-button>
+              </div>
+            </template>
+          </el-tab-pane>
+        </el-tabs>
       </aside>
     </main>
   </div>
@@ -552,12 +739,35 @@ onMounted(() => {
 }
 
 .log {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-right: 4px;
+}
+
+.log__tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.log :deep(.el-tabs__header) {
+  flex: none;
+  margin-bottom: 12px;
+}
+
+.log :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.log :deep(.el-tab-pane) {
   display: grid;
   align-content: start;
   gap: 14px;
-  min-height: 0;
-  padding-right: 4px;
-  overflow-y: auto;
 }
 
 .log__head {
@@ -638,6 +848,41 @@ onMounted(() => {
   color: var(--ink-faint);
 }
 
+.query__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.query__grid :deep(.el-select),
+.query__grid :deep(.el-date-editor) {
+  width: 100%;
+}
+
+.query__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.query__size {
+  width: 130px;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px 0 8px;
+}
+
+.pager__text {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+
 /* 窄屏回归自然文档流，允许页面整体滚动 */
 @media (max-width: 960px) {
   .shell {
@@ -673,6 +918,10 @@ onMounted(() => {
   }
 
   .row {
+    grid-template-columns: 1fr;
+  }
+
+  .query__grid {
     grid-template-columns: 1fr;
   }
 
