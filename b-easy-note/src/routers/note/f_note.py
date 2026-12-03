@@ -7,12 +7,13 @@ from common.enums import NoteType
 from core.deps import CurrentUser, DbSession
 from core.resp import Resp
 from models import Note, NoteItem
-from schemas.note.schema_note import CreateNoteReq, NoteInfo, NoteItemInfo
+from schemas.common.schema_common import PageResp
+from schemas.note.schema_note import CreateNoteReq, NoteInfo, NoteItemInfo, QueryNoteReq
 
 router = APIRouter(prefix="/notes", tags=["记事簿"])
 
 
-def _resolve_period(note_type: NoteType, plan_date: date) -> tuple[date, date]:
+def _resolve_period(note_type: NoteType, plan_date: date) -> tuple[date, date]:#其中对于tuple[date, date]而言，其中的tuple表示元组，后面的[]表示泛型，内部的date表示当前该泛型可接受的参数以及个数
     """把「类型 + 用户选择」换算成计划区间（自然日 / 自然月 / 自然年）"""
     if note_type == NoteType.DAY:
         return plan_date, plan_date
@@ -36,7 +37,7 @@ async def create_note(
     # 1. 由类型和用户选择算出计划区间，客户端不直接传区间
     period_start, period_end = _resolve_period(req.note_type, req.plan_date)
 
-    # 2. 构造主表对象：去掉items（为嵌套结构）和plan_date（非数据库列）
+    # 2. 构造主表对象：去掉items（为嵌套结构）和plan_date（非数据库列），将Pydantic模型转换为ORM对象
     note_data = req.model_dump(exclude={"items", "plan_date"})
     note = Note(
         **note_data,
@@ -73,3 +74,19 @@ async def create_note(
 
     # 8. 不 commit：事务由 get_db 统一提交
     return Resp[NoteInfo].success(data=data)
+
+@router.post('/query', summary="记事簿查询", response_model=Resp[PageResp[NoteInfo]])
+async def get_notes(
+    req: QueryNoteReq,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    """ 记事簿查询 """
+    # 0. 请求参数检验（这一步由ORM自动完成）
+
+    # 1. 构建查询参数
+    # print(req)
+    print("query req:", req.model_dump(), flush=True)
+    print("query end", req)
+
+    return Resp.success()
