@@ -66,6 +66,24 @@ export interface NoteInfo {
   items: NoteItemInfo[]
 }
 
+export interface PageResp<T> {
+  total: number
+  page: number
+  page_size: number
+  items: T[]
+}
+
+export interface QueryNoteReq {
+  page?: number
+  page_size?: number
+  note_title?: string | null
+  note_type?: NoteType | null
+  note_category?: string | null
+  is_done?: boolean | null
+  complete_from?: string | null
+  complete_to?: string | null
+}
+
 /** FastAPI 422 的 detail 单项 */
 export interface ValidationDetail {
   type: string

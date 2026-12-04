@@ -8,11 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from schemas.common.schema_common import PageReq, PageResp
 
 
-class CreateNoteItemReq(BaseModel):
+class CreateNoteItem(BaseModel):
     """ 创建记事簿子项请求参数 """
 
     content: str = Field(..., min_length=1, max_length=200, description="子项内容")
-
+ 
 
 class CreateNoteReq(BaseModel): 
     """ 创建记事簿请求参数 """
@@ -30,7 +30,7 @@ class CreateNoteReq(BaseModel):
     # is_deleted: bool = Field(default=False, description="是否删除") #逻辑删除
     #TODO（南风）: 对于记事簿类别暂时前端硬编码，后续再考虑是否需要从数据库读取
     note_category: str | None = Field(default=None, max_length=15, description="记事簿所属分类")
-    items: list[CreateNoteItemReq] = Field(default_factory=list, description="子项列表，按数组顺序排序")
+    items: list[CreateNoteItem] = Field(default_factory=list, description="子项列表，按数组顺序排序")
     
 
 class QueryNoteReq(PageReq):
