@@ -428,7 +428,7 @@ onMounted(() => {
             <el-empty
               v-if="createdNotes.length === 0"
               description="还没有新建记录"
-              :image-size="72"
+              :image-size="80"
             >
               <p class="log__empty">这里展示本次会话保存成功的记事簿。</p>
             </el-empty>
@@ -507,15 +507,19 @@ onMounted(() => {
 
             <el-alert v-if="queryError" :title="queryError" type="error" :closable="false" show-icon />
 
-            <el-empty v-else-if="!hasQueried" description="设置条件后点击查询" :image-size="60" />
-            <el-empty v-else-if="queryItems.length === 0" description="没有符合条件的记录" :image-size="60" />
+            <el-empty v-else-if="!hasQueried" description="设置条件后点击查询" :image-size="80" />
+            <el-empty v-else-if="queryItems.length === 0" description="没有符合条件的记录" :image-size="80" />
 
-            <template v-else>
+
+            <!-- 记事簿查询结果 -->
+            <template v-else class="log-list-container">
+              <!-- 查询结果标题 -->
               <div class="log__head">
                 <span class="log__title">查询结果</span>
                 <span class="log__count">共 {{ queryTotal }} 条</span>
               </div>
 
+              <!-- 记事簿查询结果列表 -->
               <ul class="log__list">
                 <li v-for="note in queryItems" :key="note.id" class="log__item card">
                   <div class="log__item-head">
@@ -537,6 +541,7 @@ onMounted(() => {
                 </li>
               </ul>
 
+              <!-- 分页按钮 -->
               <div class="pager">
                 <el-button size="small" :disabled="queryPage <= 1 || querying" @click="loadNotes(queryPage - 1)">
                   上一页
@@ -768,6 +773,10 @@ onMounted(() => {
   display: grid;
   align-content: start;
   gap: 14px;
+}
+
+.log-list-container{
+  height: 100%;
 }
 
 .log__head {
