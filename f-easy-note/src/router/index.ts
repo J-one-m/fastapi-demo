@@ -30,6 +30,12 @@ const router = createRouter({
       component: () => import('@/views/PlaygroundView.vue'),
     },
     {
+      path: '/game', // 访问地址：http://localhost:5173/game
+      name: 'game',  // 路由名，方便用 name 跳转
+      // 懒加载：只有访问 /game 时才加载 GameView，减小首屏体积
+      component: () => import('@/views/GameView.vue'),
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },

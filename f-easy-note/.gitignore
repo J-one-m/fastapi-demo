@@ -41,3 +41,6 @@ __screenshots__/
 # 自动生成（unplugin-auto-import / unplugin-vue-components）
 src/types/auto-imports.d.ts
 src/types/components.d.ts
+
+# 原始美术素材包（体积大，且部分许可证禁止再分发）
+src/assets/sprites/
