@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { createLoop } from '@/game/core/loop';
-import { onMounted, ref } from 'vue';
+import { loadSprites } from '@/game/core/render';
+import { createPlayer } from '@/game/player';
+import { onMounted, onUnmounted, ref } from 'vue';
 
 
 
@@ -11,36 +13,41 @@ const canvas = ref<HTMLCanvasElement | null>(null)
 let loop: ReturnType<typeof createLoop> | null = null;
 
 // onMounted：组件挂载到页面后才执行，此时 canvas 元素才存在
-onMounted(()=>{
+onMounted(async ()=>{
     const el = canvas.value   //取到真实的 canvas DOM
     const ctx = el?.getContext('2d')//2D绘图上下文，所有绘制都靠它
     if(!el || !ctx) return          //元素或上下文不存在就直接放弃
 
-    let frames = 0; //累计帧数，用来验证循环是否在跑
-    let lastDt = 0; //记录最近一帧的 dt，用来显示
+    await loadSprites() // 等图加载完再起循环，避免首帧空白
 
-    // 创建主循环，传入「更新」和「绘制」两个行为
+    // 左右边界按脚底锚点算：半宽 + 半宽
+    const player = createPlayer({
+        x: el.width / 2,
+        y: el.height - 40, // 临时地面线，后续换成平台顶面
+        minX: 64,          // FRAME_W / 2
+        maxX: el.width - 64,
+    })
+
     loop = createLoop({
-        // 每帧调用：仅做状态更新，不涉及画面绘制
-        update(dt){
-            frames++    //帧数+1
-            lastDt = dt //存下dt，render里显示
+        update(dt) {
+        // 还没接输入，先站着不动；接 input.ts 后改成 input.axis()
+        player.update(dt, 0, false)
         },
-        // 每帧调用：擦干净画面再画新页面
-        render(){
-            // 1.清屏
-            ctx.fillStyle = '#1b1a17'
-            ctx.fillRect(0,0,el.width,el.height)
-
-            // 2.画验证信息（左上角帧数和dt）
-            ctx.fillStyle = '#e5e5e5'
-            ctx.font = '14px monospace'
-            ctx.fillText(`frame ${frames} dt ${(lastDt * 1000).toFixed(1)}ms`, 16, 28)
+        render() {
+        ctx.imageSmoothingEnabled = false // 像素风：禁止插值
+        ctx.clearRect(0, 0, el.width, el.height) // 先擦干净
+        player.render(ctx)
         },
     })
 
     loop?.start()//启动循环
 })
+
+// 页面卸载时，也应停止循环，负责会引起内存泄露
+onUnmounted(()=>{
+    loop?.stop()//停止循环
+    loop = null
+});
 </script>
 
 
@@ -66,5 +73,7 @@ onMounted(()=>{
   max-width: 100%;     /* 小屏幕时按比例缩小 */
   height: auto;
   background: #1b1a17; /* 画布底色，与清屏色一致 */
+  image-rendering: pixelated;/* 硬化像素化，避免模糊（?） */
+  
 }
 </style>
