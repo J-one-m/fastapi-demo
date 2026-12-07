@@ -2,6 +2,7 @@
 import { createLoop } from '@/game/core/loop';
 import { loadSprites } from '@/game/core/render';
 import { createPlayer } from '@/game/player';
+import { createInputObj } from '@/game/core/input';
 import { onMounted, onUnmounted, ref } from 'vue';
 
 
@@ -11,6 +12,10 @@ const canvas = ref<HTMLCanvasElement | null>(null)
 
 // 保存循环实例，卸载时用它 stop()
 let loop: ReturnType<typeof createLoop> | null = null;
+// 保存输入实例，卸载时用其中的destory方法
+let input: ReturnType<typeof createInputObj> | null = null;
+
+
 
 // onMounted：组件挂载到页面后才执行，此时 canvas 元素才存在
 onMounted(async ()=>{
@@ -28,15 +33,19 @@ onMounted(async ()=>{
         maxX: el.width - 64,
     })
 
+    // 创建输入实例（内部注册了window全局事件监听）
+    const kb = createInputObj()
+    input = kb
+
     loop = createLoop({
         update(dt) {
-        // 还没接输入，先站着不动；接 input.ts 后改成 input.axis()
-        player.update(dt, 0, false)
+            // 还没接输入，先站着不动；接 input.ts 后改成 input.axis()
+            player.update(dt, kb.axis(), kb.running())
         },
         render() {
-        ctx.imageSmoothingEnabled = false // 像素风：禁止插值
-        ctx.clearRect(0, 0, el.width, el.height) // 先擦干净
-        player.render(ctx)
+            ctx.imageSmoothingEnabled = false // 像素风：禁止插值
+            ctx.clearRect(0, 0, el.width, el.height) // 先擦干净
+            player.render(ctx)
         },
     })
 
@@ -47,6 +56,8 @@ onMounted(async ()=>{
 onUnmounted(()=>{
     loop?.stop()//停止循环
     loop = null
+    input?.destroy()
+    input = null
 });
 </script>
 

@@ -19,6 +19,7 @@ export interface PlayerOptions {
   maxX?: number // 右边界
 }
 
+// 创建角色
 export function createPlayer(options: PlayerOptions = {}) {
   // 脚底世界坐标；后面接地面时 y 要对齐平台顶面
   const pos = { x: options.x ?? 200, y: options.y ?? 460 }
@@ -33,9 +34,10 @@ export function createPlayer(options: PlayerOptions = {}) {
   /**
    * 每帧更新状态
    * @param dt 距上一帧的秒数（主循环已做封顶）
-   * @param axis -1 左 / 0 不动 / 1 右
-   * @param running 是否按住 Shift（跑）
+   * @param axis -1 左 / 0 不动 / 1 右（角色移动方向）
+   * @param running 是否按住 Shift（跑）（后续可以改成短时间内点击两次右箭头或者左箭头自动进入跑running态）
    */
+  // 角色状态更新函数
   function update(dt: number, axis: number, running: boolean) {
     // 1. 位移：用 dt 保证不同刷新率速度一致
     const speed = running ? SPEED_RUN : SPEED_WALK
