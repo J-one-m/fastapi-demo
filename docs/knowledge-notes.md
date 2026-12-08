@@ -254,3 +254,105 @@ but the message channel closed before a response was received
 - 报错来源显示 `game:1` 之类，是注入脚本的虚拟位置，不代表业务代码。
 
 **处理**：不影响游戏逻辑，可忽略；持续出现时更新或禁用对应扩展。
+
+---
+
+## 9. 页面级事件监听：`window` / `document` / 元素
+
+**是什么**：模板里的 `@click` 只能绑定组件内元素；要监听整页事件（键盘、窗口尺寸、页面外点击），必须手动调用 `addEventListener`。
+
+```ts
+window.addEventListener('keydown', onKeyDown)
+```
+
+`addEventListener` **前面的对象是监听目标**，不是"事件触发对象"。三个概念要分清：
+
+| 概念 | 含义 | 例子 |
+|---|---|---|
+| `e.target` | 真正触发事件的元素（事件源头） | 聚焦的 `<input>` |
+| `e.currentTarget` | 当前处理函数绑定的对象 | `window` |
+| `addEventListener` 前的对象 | 监听目标，等于 `currentTarget` | `window` / `document` / `div` |
+
+```ts
+window.addEventListener('keydown', (e) => {
+  console.log(e.target)        // 实际按键盘时聚焦的元素
+  console.log(e.currentTarget) // window
+})
+```
+
+### 目标怎么选
+
+| 事件 | 推荐目标 | 原因 |
+|---|---|---|
+| `keydown` / `keyup` | `window` | 键盘事件冒泡到 window，`document` 也能收到 |
+| `resize` | `window` | `document` 不触发 resize |
+| 整页 `scroll` | `window`（或 `document`） | 取决于谁在滚动 |
+| 容器内部 `scroll` | **该容器元素** | 内部滚动不冒泡到 window |
+| `click`（点击空白关闭弹层） | `document` | 需要捕获页面任意位置 |
+| `visibilitychange` | `document` | 切标签页 |
+| `online` / `offline` | `window` | |
+| `hashchange` / `popstate` | `window` | |
+
+**为什么绑 window 能收到子元素的事件**：DOM 事件有**捕获 → 目标 → 冒泡**三个阶段，键盘事件从输入框一路冒泡到 `document`、`window`。但不是所有事件都冒泡：`scroll`、`focus`/`blur`、`load`、`mouseenter` 等不冒泡，需要直接绑元素或用捕获阶段：
+
+```ts
+window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+```
+
+### `window` 是内置对象
+
+`window` 是**浏览器宿主提供的全局对象**（BOM），不属于 ECMAScript 语言本身：
+
+- 浏览器里 `window === globalThis`，且 `window.window === window`；
+- 全局 `var` 和函数声明实际挂在 `window` 上，`window.setTimeout === setTimeout`；
+- `document` 也是内置对象（DOM 入口），`window.document === document`；
+- TypeScript 能用这两个名字，是因为 `tsconfig` 的 `lib` 包含 `DOM`；
+- Node / SSR 环境没有 `window`、`document`，所以放到 `onMounted` 里或先判断 `typeof window !== 'undefined'`。
+
+### Vue 中的正确写法
+
+```ts
+function onKeyDown(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+  if (e.isComposing) return // 中文输入法组合中
+  if (e.key === 'Escape') { /* ... */ }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
+```
+
+三条铁律：**同一个函数引用、同一个 `capture` 选项、卸载时移除**。
+
+### 事件委托
+
+点击页面任意位置时，不必给每个元素单独绑定，靠 `closest` 判断来源：
+
+```ts
+function onClick(e: MouseEvent) {
+  const actionEl = (e.target as HTMLElement | null)?.closest('[data-action]') as HTMLElement | null
+  if (!actionEl) return
+  if (actionEl.dataset.action === 'close') { /* ... */ }
+}
+```
+
+### VueUse 封装（需显式安装 `pnpm add @vueuse/core`）
+
+```ts
+import { useEventListener, onClickOutside, onKeyStroke } from '@vueuse/core'
+
+useEventListener(window, 'keydown', onKeyDown)          // 自动挂载/卸载
+onClickOutside(panelRef, () => { /* ... */ })           // 点击元素外部
+onKeyStroke('Enter', handler, { target: window })       // 全局快捷键
+```
+
+### 易错点
+
+- **内部滚动容器收不到**：本项目布局是整页不滚动、`.sheet` 与 `.el-tabs__content` 各自滚动，监听 `window` 的 `scroll` 无效，要绑容器本身。
+- **匿名函数移除不掉**：`removeEventListener('keydown', (e) => {})` 无效，必须用具名函数；`add` 与 `remove` 的 `capture` 不一致也移除失败。
+- **重复绑定**：路由来回切换、热更新时若没清理，处理器越积越多，表现为一次按键触发多次；也不要把 `addEventListener` 写在模块顶层。
+- **KeepAlive**：被缓存的组件不会触发 `onUnmounted`，应改用 `onActivated` 注册、`onDeactivated` 移除。
+- **性能**：`scroll` / `wheel` / `touchmove` 加 `{ passive: true }`，并用 `requestAnimationFrame` 或节流，避免每次事件都改状态。
+- **作用域**：只影响本组件时，监听目标尽量换成组件根节点（用 `ref` 获取），不要一律绑 `window`。
+- **输入框干扰**：全局键盘监听要过滤 `INPUT` / `TEXTAREA` / `contentEditable`，并检查 `e.isComposing`，否则打字会误触快捷键。
