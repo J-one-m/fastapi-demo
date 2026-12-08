@@ -6,6 +6,7 @@ import { ApiError } from '@/api/http'
 import { createNote, queryNotes } from '@/api/notes'
 import type { NoteInfo, NoteType } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
+import { onUnmounted } from 'vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -293,9 +294,27 @@ function formatTime(value: string): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+// 其中KeyboardEvent为事件对象的类型声明
+const onKeyDown = (e: KeyboardEvent)=>{
+  
+  
+
+  console.log("事件对象e：", e)
+}
+
+// 处理事件监听
 onMounted(() => {
   void auth.loadUser()
+  // 注册键盘事件监听对象
+  document.addEventListener('keydown', onKeyDown)
 })
+
+onUnmounted(()=>{
+  // 移除键盘事件监听对象
+  document.removeEventListener('keydown', onKeyDown)
+})
+
+
 </script>
 
 <template>
