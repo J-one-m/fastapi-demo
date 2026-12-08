@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { createLoop } from '@/game/core/loop';
-import { loadSprites } from '@/game/core/render';
+import { loadPlayerSprites } from '@/game/content/player';
 import { createPlayer } from '@/game/player';
 import { createInputObj } from '@/game/core/input';
 import { onMounted, onUnmounted, ref } from 'vue';
@@ -23,7 +23,7 @@ onMounted(async ()=>{
     const ctx = el?.getContext('2d')//2D绘图上下文，所有绘制都靠它
     if(!el || !ctx) return          //元素或上下文不存在就直接放弃
 
-    await loadSprites() // 等图加载完再起循环，避免首帧空白
+    await loadPlayerSprites() // 等图加载完再起循环，避免首帧空白
 
     // 左右边界按脚底锚点算：半宽 + 半宽
     const player = createPlayer({
@@ -35,12 +35,19 @@ onMounted(async ()=>{
 
     // 创建输入实例（内部注册了window全局事件监听）
     const kb = createInputObj()
+    console.log('kb值为：',kb)
     input = kb
 
     loop = createLoop({
         update(dt) {
-            // 还没接输入，先站着不动；接 input.ts 后改成 input.axis()
-            player.update(dt, kb.axis(), kb.running())
+            // 把原始输入组装成 Intent，动作判断交给 content/actions.ts
+            player.update(dt, {
+                axis: kb.axis(),
+                running: kb.running(),
+                jumpPressed: kb.jump(),
+                attackPressed: false, // 预留：接入攻击键后再传真实值
+                hurtTriggered: false, // 预留：由战斗系统写入
+            })
         },
         render() {
             ctx.imageSmoothingEnabled = false // 像素风：禁止插值

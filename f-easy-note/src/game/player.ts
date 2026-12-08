@@ -1,20 +1,17 @@
 // ============================================================
-// 把 core（渲染）和 content（配置）组装成「角色」
+// 把 core（渲染/动画）和 content（配置/规则）组装成「角色」
 // 只保存状态、推进状态、调用绘制；
 // 不依赖 Vue，也不自己绑定事件（输入由 core/input.ts 提供）。
-// 依赖方向：player → core/render、content/sprites，不反向依赖。
+// 依赖方向：player → core/render、core/animator、content/*，不反向依赖。
 // ============================================================
-import { SHEETS, type ActionName } from '@/game/content/sprites'
-import { drawFrame, getImage } from '@/game/core/render'
+import { createAnimator } from '@/game/core/animator'
+import { drawSheetFrame } from '@/game/core/render'
+import { ACTION_META, nextAction, type Intent } from '@/game/content/actions'
+import { PLAYER_FPS, PLAYER_SHEETS, type PlayerAction } from '@/game/content/player'
 
 const SCALE = 1.5        // 显示缩放：1 帧 128px → 画到屏幕 192px
 const SPEED_WALK = 90    // 走路速度，单位 px/s（注意是「每秒」，不是「每帧」）
 const SPEED_RUN = 160    // 跑步速度，单位 px/s
-
-// 每个动作的播放帧率（帧/秒）
-// 用 Record<ActionName, number> 保证「有多少动作就必须配多少帧率」，
-// 以后在 SHEETS 里新增动作，这里漏配会直接类型报错。
-const FPS: Record<ActionName, number> = { idle: 7, run: 11, walk: 9 }
 
 export interface PlayerOptions {
   x?: number    // 脚底初始 x
@@ -34,60 +31,56 @@ export function createPlayer(options: PlayerOptions = {}) {
   const minX = options.minX ?? -Infinity
   const maxX = options.maxX ?? Infinity
 
-  let facing: 1 | -1 = 1          // 朝向：1 右 / -1 左
-  let action: ActionName = 'idle' // 当前动作
-  let frame = 0                   // 当前动画帧索引
-  let acc = 0                     // 帧累加器（秒），用来把「时间」换算成「第几帧」
+  let facing: 1 | -1 = 1              // 朝向：1 右 / -1 左
+  let action: PlayerAction = 'idle'   // 当前动作
+  let frame = 0                       // 当前动画帧号（由 animator 算出）
+  let elapsed = 0                     // 当前动作已播放的秒数
+
+  // 每个角色实例持有一个动画器：帧推进逻辑复用 core/animator.ts
+  const animator = createAnimator(PLAYER_FPS)
 
   /**
    * 每帧更新状态
    * @param dt 距上一帧的秒数（主循环已做封顶）
-   * @param axis -1 左 / 0 不动 / 1 右（角色移动方向）
-   * @param running 是否按住 Shift（跑）
-   *                （后续可改成短时间内双击左/右方向键自动进入跑步态）
+   * @param intent 这一帧的输入意图（方向 / 是否跑 / 是否刚按下跳跃）
    */
-  function update(dt: number, axis: number, running: boolean) {
-    // 1. 位移：用 dt 保证不同刷新率下速度一致
-    //    60Hz：每帧 dt≈0.0167；120Hz：每帧 dt≈0.0083，但每秒总位移相同
-    const speed = running ? SPEED_RUN : SPEED_WALK
-    pos.x += axis * speed * dt
+  function update(dt: number, intent: Intent) {
+    const meta = ACTION_META[action]
+    const frames = PLAYER_SHEETS[action].frames
 
-    // 2. 边界钳制：贴边不越界
-    //    Math.min(Math.max(x, min), max) 等价于把 x 夹在 [min, max] 区间内
-    pos.x = Math.min(Math.max(pos.x, minX), maxX)
+    // 1. 一次性动作是否播完：总时长 = 帧数 / 帧率；循环动作永远不算播完
+    const finished = !meta.loop && elapsed >= frames / PLAYER_FPS[action]
 
-    // 3. 朝向：只在有输入时改变
-    //    松开按键（axis === 0）时保持上一次朝向，不会突然转身
-    if (axis !== 0) facing = axis > 0 ? 1 : -1
-
-    // 4. 动作切换：idle / walk / run
-    //    注意「动作」由 axis 和 running 共同决定，不需要外部显式设置
-    const next: ActionName = axis === 0 ? 'idle' : running ? 'run' : 'walk'
-
-    // 只有动作真正变化时才重置帧，否则每帧都清零会导致动画卡在第一帧
+    // 2. 规则表决定「想做什么」，再结合「当前动作能否被打断」得出真正动作
+    const next = nextAction(action, intent, finished)
     if (next !== action) {
       action = next
-      acc = 0 // 切动作时重置累加器
-      frame = 0 // 从新动作的第一帧开始，避免停在中途某一帧
+      elapsed = 0
+    } else {
+      elapsed += dt
     }
 
-    // 5. 帧推进：累加时间 × 帧率，再对帧数取模
-    //    例如 walk 9 FPS，acc 到 1/9 秒时 frame 前进一格；
-    //    % SHEETS[action].frames 保证循环播放，不会越界
-    acc += dt
-    frame = Math.floor(acc * FPS[action]) % SHEETS[action].frames
+    // 3. 帧推进：动作变化时 animator 内部会自动把帧号重置为 0
+    frame = animator.play(action, dt)
+
+    // 4. 位移：只由「当前动作是否允许移动」决定，与动作判断解耦
+    if (ACTION_META[action].canMove) {
+      // 用 dt 保证不同刷新率下速度一致
+      const speed = intent.running ? SPEED_RUN : SPEED_WALK
+      pos.x += intent.axis * speed * dt
+
+      // 边界钳制：把 x 夹在 [minX, maxX] 区间内
+      pos.x = Math.min(Math.max(pos.x, minX), maxX)
+
+      // 朝向：只在有输入时改变，松开按键保持上一次朝向
+      if (intent.axis !== 0) facing = intent.axis > 0 ? 1 : -1
+    }
   }
 
   /** 每帧绘制 */
   function render(ctx: CanvasRenderingContext2D) {
-    const img = getImage(action)
-
-    // 图还没加载/解码完就先不画（此时 drawImage 会抛错或画空白）
-    // ?. 是可选链：img 为 undefined 时直接短路，不会访问 complete
-    if (!img?.complete) return
-
-    // 真正的绘制交给渲染层：传入当前动作、帧号、脚底坐标、缩放和朝向
-    drawFrame(ctx, img, action, frame, pos.x, pos.y, SCALE, facing)
+    // 绘制层自己处理「图没加载好就不画」，这里只需传当前动作对应的 sheet
+    drawSheetFrame(ctx, PLAYER_SHEETS[action], frame, pos.x, pos.y, SCALE, facing)
   }
 
   // 只暴露必要的东西：pos 只读（外部可读位置），状态修改必须走 update

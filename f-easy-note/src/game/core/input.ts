@@ -11,7 +11,7 @@
 export interface InputI {
     axis(): number        // 角色移动方向：-1 左 / 0 不动 / 1 右
     running(): boolean    // 是否按住 Shift（跑）
-    jump(): boolean       // 是否跳（当前未实现，恒为 false）
+    jump(): boolean       // 这一帧是否刚按下跳跃键（边沿触发，读一次即清空）
     // 其它行为状态后续再补充
 
     /** 移除事件监听，组件卸载时必须调用 */
@@ -31,12 +31,16 @@ export interface InputI {
  */
 export function createInputObj(target: Window = window): InputI {
     // 调试用：确认当前监听的目标是谁（生产环境应删掉）
-    console.log('当前触发的事件：', target)
+    // console.log('当前触发的事件：', target)
 
     // 记录「当前按下的键」
     // 使用 e.code（物理键位）而不是 e.key：不受键盘布局、输入法影响，
     // 例如 AZERTY 布局下按物理 A 键，e.key 可能是 'q'，但 e.code 始终是 'KeyA'。
     const pressed = new Set<string>()
+
+    // 记录「这一帧刚按下」的键，用于跳跃这类「按一次触发一次」的行为。
+    // 与 pressed 的区别：pressed 是「按住持续为 true」，这里读取后立即消费。
+    const justPressed = new Set<string>()
 
     // 键盘按下事件
     function onKeyDown(e: KeyboardEvent) {
@@ -49,12 +53,15 @@ export function createInputObj(target: Window = window): InputI {
         if (e.code.startsWith('Arrow')) e.preventDefault()
 
         // 记录按键（Set 自动去重，长按产生的重复 keydown 不会堆积）
+        // 边沿集合要过滤长按重复，保证「按一次只触发一次」
+        if (!e.repeat) justPressed.add(e.code)
         pressed.add(e.code)
     }
 
     // 键盘松开事件
     // keydown 加了什么，keyup 就删什么，保证状态集合与物理按键一致
     function onKeyUp(e: KeyboardEvent) {
+        // 只清「按住」状态；justPressed 由 jump() 消费，避免快速点按被提前清掉
         pressed.delete(e.code)
     }
 
@@ -63,6 +70,7 @@ export function createInputObj(target: Window = window): InputI {
     // 不清空的话切回来角色会一直走（俗称「粘键」）。失焦即视为所有键松开。
     function onBlur() {
         pressed.clear()
+        justPressed.clear()
     }
 
     // 注册监听：add 与 remove 必须传同一个函数引用，否则卸载时移除不掉
@@ -85,8 +93,12 @@ export function createInputObj(target: Window = window): InputI {
             return pressed.has('ShiftLeft') || pressed.has('ShiftRight')
         },
 
-        // 跳跃暂未实现，先返回 false 占位，保证接口稳定
-        jump: () => false,
+        // 跳跃：边沿触发 —— 读取后立即清除，按住 Space 不会连续触发
+        jump: () => {
+            const hit = justPressed.has('Space')
+            justPressed.delete('Space')
+            return hit
+        },
 
         // 销毁：组件卸载时必须调用，否则监听器会残留并造成内存泄漏/重复响应
         destroy: () => {
