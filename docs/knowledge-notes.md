@@ -356,3 +356,624 @@ onKeyStroke('Enter', handler, { target: window })       // 全局快捷键
 - **性能**：`scroll` / `wheel` / `touchmove` 加 `{ passive: true }`，并用 `requestAnimationFrame` 或节流，避免每次事件都改状态。
 - **作用域**：只影响本组件时，监听目标尽量换成组件根节点（用 `ref` 获取），不要一律绑 `window`。
 - **输入框干扰**：全局键盘监听要过滤 `INPUT` / `TEXTAREA` / `contentEditable`，并检查 `e.isComposing`，否则打字会误触快捷键。
+
+---
+
+## 10. 键盘事件全景：只有 `keydown` / `keyup`
+
+**是什么**：属于 `KeyboardEvent` 的现代键盘事件只有两个，`keypress` 已废弃。
+
+| 事件 | 触发时机 | 特点 |
+|---|---|---|
+| `keydown` | 按下任意键 | 长按会重复触发，`e.repeat === true`；修饰键也触发 |
+| `keyup` | 松开任意键 | 每次按下只触发一次 |
+| `keypress` | 按下产生字符的键 | **已废弃**，只对可打印字符触发，行为不一致，不要用 |
+
+输入字符时的典型顺序：
+
+```text
+keydown → beforeinput → input → keyup
+```
+
+（旧资料里的 `keypress` 位于 keydown 与 beforeinput 之间，当作不存在即可。）
+
+没有"按住"事件：按住 = `keydown` 记录状态 + `keyup` 清除，中间由主循环或定时器读取。
+
+### 字段状态：`key` 没有废弃
+
+| 属性 | 状态 | 推荐场景 |
+|---|---|---|
+| `e.key` | 标准，现行 | 字符、功能键、快捷键（`'Enter'` / `'Escape'` / `'Shift'`） |
+| `e.code` | 标准，现行 | 物理键位、游戏移动、左右区分 |
+| `e.location` | 标准 | 左右修饰键、小键盘：`1` 左 / `2` 右 / `3` 小键盘 |
+| `e.keyCode` | **deprecated** | 不要用 |
+| `e.charCode` / `e.which` | **deprecated / 非标准** | 不要用 |
+
+### 不区分左右 Shift 时怎么判断
+
+不需要区分左右，就**不必用 `code`，更不要用 `keyCode`**：
+
+```ts
+// 1. 判断"刚按下 Shift"（一次性功能，过滤长按）
+if (e.key === 'Shift' && !e.repeat) triggerShiftAction()
+
+// 2. 判断"此刻 Shift 是否按住"（任意按键/鼠标事件都能读）
+if (e.shiftKey) { /* ... */ }
+
+// 3. 继续用 Set 记录按住状态
+const shiftHeld = () => pressed.has('ShiftLeft') || pressed.has('ShiftRight')
+```
+
+`keyCode === 16` 虽然能判断 Shift，但已废弃、部分环境为 0、且本来就不分左右，没有任何优势。
+
+### 易错点
+
+- `e.shiftKey` 在"按下 Shift"和"按住 Shift 时按别的键"时都为 `true`，不能用来判断"刚刚按下 Shift"。
+- 用 `key` 维护按住状态会粘键：按住 `A` 时 keydown 记 `'a'`，期间按下 Shift，keyup 变成 `'A'`，删不掉原来的 `'a'`。
+- `key` 受布局、Shift、CapsLock、输入法影响；需要布局无关或严格配对 keydown/keyup 时用 `code`。
+
+---
+
+## 11. 文本输入与输入法组合事件
+
+**是什么**：键盘事件只描述"按了哪个键"，不保证"输入了什么内容"。粘贴、语音、屏幕键盘不会走 `keydown`，必须监听输入事件。
+
+| 事件 | 类型 | 触发时机 | 用途 |
+|---|---|---|---|
+| `beforeinput` | `InputEvent` | 内容写入 DOM **之前** | `preventDefault()` 拦截输入（限制数字等） |
+| `input` | `InputEvent` | 内容已改变 | 实时读取 `e.target.value`，最常用 |
+| `change` | `Event` | 值改变且失焦/回车 | 表单校验、提交 |
+| `compositionstart` | `CompositionEvent` | 开始拼音/候选词组合 | 进入组合状态 |
+| `compositionupdate` | `CompositionEvent` | 组合内容变化 | 观察候选内容 |
+| `compositionend` | `CompositionEvent` | 选定上屏，组合结束 | 组合结束再处理最终值 |
+
+中文输入的顺序：
+
+```text
+keydown(229/Process) → compositionstart → compositionupdate…
+→ compositionend → input
+```
+
+组合期间 `KeyboardEvent.isComposing === true`，键盘快捷键也应据此过滤。
+
+### 组合安全的输入处理
+
+```ts
+let composing = false
+
+input.addEventListener('compositionstart', () => { composing = true })
+input.addEventListener('compositionend', () => { composing = false })
+
+input.addEventListener('input', (e) => {
+  const ev = e as InputEvent
+  if (composing || ev.isComposing) return // 拼音阶段先不处理
+  doSearch((e.target as HTMLInputElement).value)
+})
+```
+
+### 易错点
+
+- 只监听 `keydown` 做搜索/校验，拼音阶段就会误触发，且屏幕键盘可能完全不触发 keydown。
+- `beforeinput` 才是"拦截输入"的正确位置，`keydown` 里 `preventDefault()` 对粘贴无效。
+- 可访问性和移动端场景，优先依赖 `input`，不要依赖物理键盘事件。
+
+---
+
+## 12. 鼠标与指针事件
+
+### 点击类（`MouseEvent`）
+
+| 事件 | 触发时机 | 说明 |
+|---|---|---|
+| `mousedown` / `mouseup` | 按下 / 松开 | 左右键都触发，用 `e.button` 区分 |
+| `click` | 同一元素上按下并松开 | 主键（左键）触发，最常用 |
+| `dblclick` | 短时间内两次 click | 之前会先触发两次 `click` |
+| `auxclick` | 非主键点击（中键/右键） | 现代浏览器推荐用它判断非主键 |
+| `contextmenu` | 右键或菜单键 | `preventDefault()` 可自定义右键菜单 |
+
+```text
+mousedown → mouseup → click → (第二次) mousedown → mouseup → click → dblclick
+```
+
+`e.button`：`0` 左键、`1` 中键、`2` 右键；`e.buttons` 是当前按住键的位掩码。
+
+### 移动与进出
+
+| 事件 | 是否冒泡 | 说明 |
+|---|---|---|
+| `mousemove` | 是 | 高频触发，拖拽/跟随需节流 |
+| `mouseover` / `mouseout` | **是** | 进入/离开元素**或其子元素**都触发 |
+| `mouseenter` / `mouseleave` | **否** | 只在进入/离开元素本身时触发 |
+
+选择：悬停高亮用 `mouseenter/leave`；需要事件委托用会冒泡的 `mouseover/out`，配合 `e.relatedTarget` 判断来源。
+
+### 滚轮（`WheelEvent`）
+
+```ts
+el.addEventListener('wheel', onWheel, { passive: false }) // 需要 preventDefault 时
+// e.deltaY：正负表示方向，大小表示幅度
+```
+
+`mousewheel` 是非标准旧事件，不要用。默认 `passive: true` 时 `preventDefault()` 无效。
+
+### 拖放（`DragEvent`）
+
+| 事件 | 说明 |
+|---|---|
+| `dragstart` / `drag` / `dragend` | 源元素上触发，需 `draggable="true"` |
+| `dragenter` / `dragover` / `dragleave` | 放置区上触发；**`dragover` 必须 `preventDefault()` 才能 drop** |
+| `drop` | 放下，通过 `e.dataTransfer` 取数据 |
+
+### 指针事件（`PointerEvent`，推荐跨设备）
+
+| 事件 | 对应鼠标事件 |
+|---|---|
+| `pointerdown` / `pointerup` / `pointermove` | `mousedown` / `mouseup` / `mousemove` |
+| `pointerover` / `pointerout` | `mouseover` / `mouseout` |
+| `pointerenter` / `pointerleave` | `mouseenter` / `mouseleave` |
+| `pointercancel` | 手势被系统打断 |
+
+一套代码同时支持鼠标、触摸、手写笔；`e.pointerType`（`mouse` / `touch` / `pen`）区分来源，`setPointerCapture()` 保证拖拽不丢事件。新项目做拖拽、画布交互优先用 Pointer 事件。
+
+### `MouseEvent` 常用属性
+
+| 属性 | 含义 |
+|---|---|
+| `clientX/Y` | 相对视口 |
+| `pageX/Y` | 相对整个文档（含滚动） |
+| `offsetX/Y` | 相对目标元素内边距边缘 |
+| `screenX/Y` | 相对屏幕 |
+| `movementX/Y` | 与上次 `mousemove` 的位移 |
+| `relatedTarget` | 移入/移出时相关的另一个元素 |
+| `ctrlKey` / `shiftKey` / `altKey` / `metaKey` | 修饰键状态 |
+
+### Vue 写法
+
+```vue
+<div
+  @click="onClick"
+  @dblclick="onDblClick"
+  @contextmenu.prevent="onMenu"
+  @mouseenter="onEnter"
+  @mouseleave="onLeave"
+  @wheel.passive="onWheel"
+  draggable="true"
+  @dragstart="onDragStart"
+  @dragover.prevent
+  @drop="onDrop"
+/>
+```
+
+### 易错点
+
+- `mouseenter/leave` 不冒泡，不能做事件委托。
+- `dblclick` 前必然有两次 `click`，两者都绑逻辑会重复执行。
+- `mousemove` 高频，更新位置/重绘用 `requestAnimationFrame` 节流。
+- `dragover` 不 `preventDefault()` 是拖放失败最常见原因。
+- 只做悬停样式时优先用 CSS `:hover`，不必用 JS 监听。
+
+---
+
+## 13. TS / JS 中定义类
+
+**是什么**：`class` 是「构造函数 + 原型链」的语法糖。TS 在它之上增加类型、访问修饰符、抽象类等，**这些类型信息编译后会被擦除**，运行时仍是普通 JS 类。
+
+### JS 基础写法
+
+```js
+class Player {
+  x = 0
+  y = 0
+  #facing = 1              // # 开头：真正的运行时私有字段
+
+  constructor(x, y) {      // new 时执行
+    this.x = x
+    this.y = y
+  }
+
+  update(dt, axis) {       // 实例方法（挂在 prototype 上）
+    this.x += axis * 160 * dt
+    if (axis !== 0) this.#facing = axis > 0 ? 1 : -1
+  }
+
+  get footX() {            // getter
+    return this.x
+  }
+
+  static create(x, y) {    // 静态方法：挂在类上，不在实例上
+    return new Player(x, y)
+  }
+}
+
+const p = new Player(200, 460)
+p.update(0.016, 1)
+Player.create(0, 0)
+```
+
+### TS 扩展
+
+```ts
+class Player {
+  x: number                         // 字段必须声明类型
+  private speed = 160               // 编译期私有
+  protected hp = 100                // 子类可访问
+  readonly id: number               // 只能在构造函数里赋值
+  #facing: 1 | -1 = 1               // 运行时私有
+
+  constructor(x: number, y: number, id: number) {
+    this.x = x
+    this.id = id
+  }
+
+  update(dt: number, axis: number): void {
+    this.x += axis * this.speed * dt
+  }
+}
+```
+
+### 参数属性：声明 + 赋值合一
+
+```ts
+class Player {
+  constructor(
+    public x: number,               // 自动生成 this.x = x
+    public y: number,
+    private readonly speed = 160,
+  ) {}
+}
+```
+
+### 继承 / 接口 / 抽象类
+
+```ts
+interface Updatable {
+  update(dt: number): void
+}
+
+abstract class Entity {
+  constructor(public x: number, public y: number) {}
+  abstract update(dt: number): void   // 子类必须实现
+}
+
+class Hero extends Entity implements Updatable {
+  constructor(x: number, y: number, private speed: number) {
+    super(x, y)                       // 必须先调 super 才能用 this
+  }
+  update(dt: number): void {
+    this.x += this.speed * dt
+  }
+}
+```
+
+### 能力对比
+
+| 能力 | JS | TS |
+|---|---|---|
+| 字段类型注解 | ❌ | ✅ |
+| `private` / `protected` / `public` | ❌ | ✅（仅编译期检查） |
+| `#field` 运行时私有 | ✅ | ✅ |
+| 参数属性 `constructor(public x: number)` | ❌ | ✅ |
+| `interface` / `implements` / `abstract` | ❌ | ✅ |
+| 泛型类 `class Box<T>` | ❌ | ✅ |
+
+### `class` 与工厂函数（对比本项目 `player.ts`）
+
+```ts
+// 工厂函数 + 闭包：私有状态天然不可见
+export function createPlayer(options: PlayerOptions = {}) {
+  const pos = { x: options.x ?? 200, y: options.y ?? 460 }
+  let facing: 1 | -1 = 1
+  function update(dt: number, axis: number) { /* ... */ }
+  function render(ctx: CanvasRenderingContext2D) { /* ... */ }
+  return { pos, update, render }
+}
+
+// 等价类写法
+export class Player {
+  private facing: 1 | -1 = 1
+  constructor(private pos = { x: 200, y: 460 }) {}
+  update(dt: number, axis: number) { /* ... */ }
+  render(ctx: CanvasRenderingContext2D) { /* ... */ }
+}
+```
+
+| | 工厂函数 + 闭包 | `class` |
+|---|---|---|
+| 私有状态 | 天然私有 | 需 `private` / `#` |
+| 多实例内存 | 每个实例各持一份函数 | 方法在原型上共享，更省 |
+| 继承 / `instanceof` | 不支持 | 支持 |
+| 适用 | 单实例、小模块 | 有类型层级、多实例 |
+
+### 易错点：`this` 丢失
+
+```ts
+const player = new Player()
+
+// ❌ 报错：Cannot read properties of undefined (reading 'x')
+loop = createLoop({ update: player.update, render: player.render })
+
+// ✅ 用箭头函数包一层（GameView 目前的写法）
+loop = createLoop({
+  update: (dt) => player.update(dt, 0, false),
+  render: () => player.render(ctx),
+})
+```
+
+原因：`player.update` 取出来只是函数，调用时是 `callbacks.update(dt)`，没有对象前缀，严格模式下 `this` 为 `undefined`。
+
+三种解法：
+
+```ts
+update: (dt) => player.update(dt, 0, false)   // 1. 调用处包装（推荐）
+player.update = player.update.bind(player)     // 2. 构造时绑定
+update = (dt: number) => { /* ... */ }         // 3. 定义为箭头函数字段（每实例一份）
+```
+
+用闭包写工厂函数不存在这个问题，这是它的隐性优势。
+
+---
+
+## 14. Canvas 2D 绘图
+
+**是什么**：Canvas 是**即时模式**（immediate mode）的位图画布。没有场景图、没有可检索的图形对象，画上去的内容立刻变成像素，无法单独移动或删除；所以动画的本质是“**每帧清空 → 重设状态 → 重画**”。
+
+```ts
+const canvas = document.querySelector<HTMLCanvasElement>('#cv')!
+const ctx = canvas.getContext('2d')!          // 可能为 null，要判空
+// 不透明背景可传 { alpha: false }，略微提升合成性能
+```
+
+### 两套尺寸：位图尺寸 vs 显示尺寸
+
+| 属性 | 含义 | 影响 |
+|---|---|---|
+| `canvas.width` / `height` | 位图分辨率（像素个数） | 决定清晰度和绘图坐标系范围 |
+| CSS `width` / `height` | 显示尺寸 | 只负责拉伸显示 |
+
+两者不一致时浏览器会缩放，高分屏上会发虚。标准做法按 `devicePixelRatio` 放大位图：
+
+```ts
+function fitCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
+  const dpr = window.devicePixelRatio || 1
+  const rect = canvas.getBoundingClientRect()
+  canvas.width = Math.round(rect.width * dpr)
+  canvas.height = Math.round(rect.height * dpr)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0) // 之后仍按 CSS 像素坐标绘制
+}
+```
+
+改 `canvas.width/height` 会**清空画布并重置全部上下文状态**（样式、transform、裁剪都失效），这一点与第 1 节像素风模糊的两个来源要区分处理。
+
+### 坐标系与状态栈
+
+原点在**左上角**，x 向右、y 向下，单位是像素。上下文是状态机，`save()` / `restore()` 用来隔离样式与变换：
+
+```ts
+ctx.save()
+ctx.translate(100, 100)
+ctx.rotate(Math.PI / 4)
+ctx.fillStyle = 'tomato'
+ctx.fillRect(-20, -20, 40, 40)
+ctx.restore() // 变换、颜色全部还原
+```
+
+`save/restore` 必须成对，尤其在循环、递归和组件封装里。
+
+### 矩形与路径
+
+```ts
+ctx.fillStyle = '#42b883'
+ctx.fillRect(10, 10, 120, 80)
+ctx.strokeStyle = '#333'
+ctx.lineWidth = 2
+ctx.strokeRect(10, 10, 120, 80)
+ctx.clearRect(0, 0, 120, 80)          // 清成透明
+
+ctx.beginPath()                        // 每个新图形都要重新开始
+ctx.moveTo(20, 20)                     // 抬笔移动
+ctx.lineTo(200, 20)                    // 落笔画线
+ctx.lineTo(110, 140)
+ctx.closePath()                        // 回到起点闭合
+ctx.fill()
+ctx.stroke()
+
+ctx.beginPath()
+ctx.arc(100, 100, 40, 0, Math.PI * 2)  // 角度用弧度
+ctx.fill()
+
+ctx.beginPath()
+ctx.ellipse(200, 100, 60, 30, 0, 0, Math.PI * 2)
+ctx.stroke()
+
+ctx.beginPath()
+ctx.roundRect(10, 10, 120, 80, 8)      // 圆角矩形（现代浏览器）
+ctx.fill()
+```
+
+曲线：
+
+```ts
+ctx.beginPath()
+ctx.moveTo(20, 120)
+ctx.quadraticCurveTo(100, 20, 180, 120)        // 一个控制点
+ctx.stroke()
+
+ctx.beginPath()
+ctx.moveTo(20, 160)
+ctx.bezierCurveTo(60, 80, 140, 240, 180, 160)  // 两个控制点
+ctx.stroke()
+```
+
+路径可缓存复用，并支持命中检测：
+
+```ts
+const circle = new Path2D()
+circle.arc(100, 100, 40, 0, Math.PI * 2)
+ctx.fill(circle)
+ctx.isPointInPath(circle, x, y)
+```
+
+### 样式、文本与图片
+
+```ts
+ctx.fillStyle = '#f60'          // 颜色、渐变、图案均可
+ctx.lineCap = 'round'           // butt | round | square
+ctx.lineJoin = 'round'          // miter | round | bevel
+ctx.globalAlpha = 0.7
+ctx.setLineDash([10, 5])        // 虚线
+ctx.lineDashOffset = 0          // 虚线偏移，可做流动效果
+ctx.shadowBlur = 8
+ctx.shadowColor = 'rgba(0,0,0,.3)'
+
+ctx.font = 'bold 16px system-ui'
+ctx.textAlign = 'center'        // left | center | right
+ctx.textBaseline = 'middle'     // top | middle | bottom
+ctx.fillText('Hello Canvas', 150, 80)
+ctx.strokeText('描边文字', 150, 110)
+const width = ctx.measureText('Hello Canvas').width
+```
+
+```ts
+// drawImage 三种重载
+ctx.drawImage(img, 20, 20)
+ctx.drawImage(img, 20, 20, 100, 60)
+ctx.drawImage(img, 0, 0, 50, 50, 200, 20, 100, 100) // 裁剪源图一块
+```
+
+- 图源支持 `HTMLImageElement`、`ImageBitmap`、`HTMLVideoElement`、`OffscreenCanvas`；
+- `ctx.imageSmoothingEnabled = false` 关闭缩放平滑（像素风），与 CSS 的 `image-rendering` 配合使用；
+- 跨域图片需服务端 CORS 且 `img.crossOrigin = 'anonymous'`，否则画布被污染，`getImageData` 会抛异常。
+
+### 变换
+
+```ts
+ctx.translate(200, 150)   // 平移原点
+ctx.rotate(angle)         // 绕当前原点旋转，单位弧度
+ctx.scale(2, 1)           // 缩放
+ctx.setTransform(1, 0, 0, 1, 0, 0) // 重置
+```
+
+变换是**右乘**，顺序影响结果。让图形绕自身中心旋转的标准写法：
+
+```ts
+ctx.save()
+ctx.translate(cx, cy)
+ctx.rotate(theta)
+ctx.fillRect(-w / 2, -h / 2, w, h) // 以中心为原点
+ctx.restore()
+```
+
+### 裁剪、混合与渐变
+
+```ts
+ctx.save()
+ctx.beginPath()
+ctx.arc(150, 150, 100, 0, Math.PI * 2)
+ctx.clip()                 // 之后的绘制只在圆内可见
+ctx.drawImage(img, 0, 0)
+ctx.restore()
+
+ctx.globalCompositeOperation = 'multiply' // source-over(默认) | multiply | screen | xor
+
+const g = ctx.createLinearGradient(0, 0, 200, 0)
+g.addColorStop(0, '#42b883')
+g.addColorStop(1, '#347474')
+ctx.fillStyle = g
+ctx.fillRect(0, 0, 200, 100)
+
+const rg = ctx.createRadialGradient(100, 100, 0, 100, 100, 80)
+rg.addColorStop(0, 'white')
+rg.addColorStop(1, 'transparent')
+```
+
+### 像素操作
+
+```ts
+const data = ctx.getImageData(0, 0, canvas.width, canvas.height)
+for (let i = 0; i < data.data.length; i += 4) {
+  data.data[i + 1] = 255 - data.data[i + 1] // 每像素 4 字节 RGBA
+}
+ctx.putImageData(data, 0, 0)
+```
+
+`data.data` 是 `Uint8ClampedArray`。全画布像素操作很慢，不适合放进每帧循环；跨域图片会让画布被污染。
+
+### 动画循环
+
+```ts
+let last = 0
+let raf = 0
+
+function frame(now: number) {
+  const dt = Math.min((now - last) / 1000, 0.05) // 秒，封顶防暂停后瞬移
+  last = now
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.beginPath()
+  ctx.arc(x, 100, 20, 0, Math.PI * 2)
+  ctx.fill()
+
+  raf = requestAnimationFrame(frame)
+}
+
+last = performance.now()
+raf = requestAnimationFrame(frame)
+// 停止：cancelAnimationFrame(raf)
+```
+
+用 `requestAnimationFrame` 而不是 `setInterval`；位移乘 `dt`，保证不同刷新率速度一致（详见第 2、4 节）。
+
+### 交互与命中检测
+
+```ts
+canvas.addEventListener('pointerdown', (e) => {
+  const rect = canvas.getBoundingClientRect()
+  const x = e.clientX - rect.left // 做过 DPR 缩放后，坐标空间仍是 CSS 像素
+  const y = e.clientY - rect.top
+  if (ctx.isPointInPath(circle, x, y)) { /* 命中 */ }
+})
+```
+
+复杂交互优先用 Pointer 事件（第 12 节），拖拽时配合 `setPointerCapture()`。
+
+### Vue 3 中的接入
+
+```vue
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+let ctx: CanvasRenderingContext2D | null = null
+let raf = 0
+
+onMounted(() => {
+  ctx = canvasRef.value!.getContext('2d')
+  raf = requestAnimationFrame(function frame(now) {
+    // ... 绘制 ...
+    raf = requestAnimationFrame(frame)
+  })
+})
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(raf)
+})
+</script>
+
+<template>
+  <canvas ref="canvasRef" style="width: 100%; height: 240px; display: block" />
+</template>
+```
+
+要点：绘制是命令式的，不靠响应式驱动；canvas 元素用 `ref` 拿即可，不必塞进深层响应式对象；卸载时必须 `cancelAnimationFrame` 并解绑监听；父容器尺寸变化用 `ResizeObserver` 而不是只听 `window.resize`。
+
+### 易错点
+
+- **忘记 `beginPath()`**：新图形会重复填充旧路径，表现为“越画越多”。
+- **`save` / `restore` 不配对**：样式、变换、裁剪泄漏到后续绘制；`clip()` 后不恢复会影响整块画布。
+- **改 `canvas.width` 后没重设状态**：所有上下文状态被重置，需要重新设置 transform、样式。
+- **高分屏未按 DPR 放大**：画面发虚；放大后鼠标坐标与绘制坐标不一致（除非用 `setTransform(dpr,...)` 统一到 CSS 像素）。
+- **用 `setInterval` 做动画**：后台标签页仍在跑，且帧率与刷新率不同步。
+- **每帧重建渐变 / 路径 / 字体字符串**：CPU 开销大，应缓存或复用 `Path2D`。
+- **静态内容每帧重画**：应缓存到离屏 canvas，每帧只 `drawImage` 一次。
+- **在 `getImageData` 里读跨域图**：画布被污染直接抛 `SecurityError`。
+- **高频 `pointermove` 直接重绘**：用 rAF 合并更新，避免一帧内多次绘制。

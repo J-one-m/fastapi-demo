@@ -297,7 +297,7 @@ function formatTime(value: string): string {
 // 其中KeyboardEvent为事件对象的类型声明
 const onKeyDown = (e: KeyboardEvent)=>{
   
-  
+
 
   console.log("事件对象e：", e)
 }
@@ -311,7 +311,7 @@ onMounted(() => {
 
 onUnmounted(()=>{
   // 移除键盘事件监听对象
-  document.removeEventListener('keydown', onKeyDown)
+  document.removeEventListener('keydown', onKeyDown)   
 })
 
 
