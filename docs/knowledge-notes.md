@@ -718,9 +718,12 @@ update = (dt: number) => { /* ... */ }         // 3. 定义为箭头函数字段
 **是什么**：Canvas 是**即时模式**（immediate mode）的位图画布。没有场景图、没有可检索的图形对象，画上去的内容立刻变成像素，无法单独移动或删除；所以动画的本质是“**每帧清空 → 重设状态 → 重画**”。
 
 ```ts
+// 1. 获取画布元素与 2D 上下文
 const canvas = document.querySelector<HTMLCanvasElement>('#cv')!
-const ctx = canvas.getContext('2d')!          // 可能为 null，要判空
-// 不透明背景可传 { alpha: false }，略微提升合成性能
+// getContext('2d') 返回绘图上下文；元素不存在或环境不支持时为 null
+const ctx = canvas.getContext('2d')!
+// 可选：{ alpha: false } 表示画布不透明，可减少一次透明合成
+// const ctx = canvas.getContext('2d', { alpha: false })!
 ```
 
 ### 两套尺寸：位图尺寸 vs 显示尺寸
@@ -733,12 +736,18 @@ const ctx = canvas.getContext('2d')!          // 可能为 null，要判空
 两者不一致时浏览器会缩放，高分屏上会发虚。标准做法按 `devicePixelRatio` 放大位图：
 
 ```ts
+/**
+ * 按设备像素比（DPR）调整画布分辨率：
+ * CSS 显示尺寸不变，位图分辨率放大，避免高分屏发虚
+ */
 function fitCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
-  const dpr = window.devicePixelRatio || 1
-  const rect = canvas.getBoundingClientRect()
-  canvas.width = Math.round(rect.width * dpr)
-  canvas.height = Math.round(rect.height * dpr)
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0) // 之后仍按 CSS 像素坐标绘制
+  const dpr = window.devicePixelRatio || 1        // 高分屏通常为 2 或 3
+  const rect = canvas.getBoundingClientRect()     // 读取 CSS 显示尺寸
+  canvas.width = Math.round(rect.width * dpr)     // 位图宽 = CSS 宽 × DPR
+  canvas.height = Math.round(rect.height * dpr)   // 位图高 = CSS 高 × DPR
+  // 把绘制坐标整体放大 DPR 倍，之后仍按 CSS 像素写坐标
+  // 必须放在改 width/height 之后：改尺寸会重置上下文状态
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 }
 ```
 
@@ -749,12 +758,12 @@ function fitCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
 原点在**左上角**，x 向右、y 向下，单位是像素。上下文是状态机，`save()` / `restore()` 用来隔离样式与变换：
 
 ```ts
-ctx.save()
-ctx.translate(100, 100)
-ctx.rotate(Math.PI / 4)
-ctx.fillStyle = 'tomato'
-ctx.fillRect(-20, -20, 40, 40)
-ctx.restore() // 变换、颜色全部还原
+ctx.save()                     // 入栈：保存样式、变换、裁剪等状态
+ctx.translate(100, 100)        // 平移坐标原点
+ctx.rotate(Math.PI / 4)        // 绕新原点旋转 45°（弧度制）
+ctx.fillStyle = 'tomato'       // 设置填充色
+ctx.fillRect(-20, -20, 40, 40) // 以新原点为中心画 40×40 方块
+ctx.restore()                  // 出栈：上面的变换和样式全部还原
 ```
 
 `save/restore` 必须成对，尤其在循环、递归和组件封装里。
@@ -762,82 +771,85 @@ ctx.restore() // 变换、颜色全部还原
 ### 矩形与路径
 
 ```ts
-ctx.fillStyle = '#42b883'
-ctx.fillRect(10, 10, 120, 80)
-ctx.strokeStyle = '#333'
-ctx.lineWidth = 2
-ctx.strokeRect(10, 10, 120, 80)
-ctx.clearRect(0, 0, 120, 80)          // 清成透明
+ctx.fillStyle = '#42b883'              // 填充色
+ctx.fillRect(10, 10, 120, 80)          // 填充矩形：x, y, 宽, 高
+ctx.strokeStyle = '#333'               // 描边色
+ctx.lineWidth = 2                      // 线宽（像素）
+ctx.strokeRect(10, 10, 120, 80)        // 只描边，不填充
+ctx.clearRect(0, 0, 120, 80)           // 清除区域，变成透明
 
-ctx.beginPath()                        // 每个新图形都要重新开始
-ctx.moveTo(20, 20)                     // 抬笔移动
-ctx.lineTo(200, 20)                    // 落笔画线
-ctx.lineTo(110, 140)
-ctx.closePath()                        // 回到起点闭合
-ctx.fill()
-ctx.stroke()
-
-ctx.beginPath()
-ctx.arc(100, 100, 40, 0, Math.PI * 2)  // 角度用弧度
-ctx.fill()
+ctx.beginPath()                        // 开始新路径；不调用会重复画旧路径
+ctx.moveTo(20, 20)                     // 抬笔移动到起点
+ctx.lineTo(200, 20)                    // 落笔画直线到 (200, 20)
+ctx.lineTo(110, 140)                   // 再画一条直线
+ctx.closePath()                        // 自动连回起点，形成闭合三角形
+ctx.fill()                             // 填充当前路径
+ctx.stroke()                           // 描边当前路径
 
 ctx.beginPath()
+// arc(x, y, 半径, 起始弧度, 结束弧度, 是否逆时针)
+ctx.arc(100, 100, 40, 0, Math.PI * 2)  // 画整圆
+ctx.fill()
+
+ctx.beginPath()
+// ellipse(x, y, 横半径, 纵半径, 旋转角, 起始弧度, 结束弧度)
 ctx.ellipse(200, 100, 60, 30, 0, 0, Math.PI * 2)
 ctx.stroke()
 
 ctx.beginPath()
-ctx.roundRect(10, 10, 120, 80, 8)      // 圆角矩形（现代浏览器）
+ctx.roundRect(10, 10, 120, 80, 8)      // 圆角矩形，最后一个是圆角半径
 ctx.fill()
 ```
 
 曲线：
 
 ```ts
-ctx.beginPath()
-ctx.moveTo(20, 120)
-ctx.quadraticCurveTo(100, 20, 180, 120)        // 一个控制点
-ctx.stroke()
+ctx.beginPath()                                 // 二次贝塞尔：一个控制点
+ctx.moveTo(20, 120)                             // 起点
+ctx.quadraticCurveTo(100, 20, 180, 120)         // 控制点(100,20) → 终点(180,120)
+ctx.stroke()                                    // 描边曲线
 
-ctx.beginPath()
-ctx.moveTo(20, 160)
-ctx.bezierCurveTo(60, 80, 140, 240, 180, 160)  // 两个控制点
+ctx.beginPath()                                 // 三次贝塞尔：两个控制点
+ctx.moveTo(20, 160)                             // 起点
+ctx.bezierCurveTo(60, 80, 140, 240, 180, 160)   // 控制点1、控制点2、终点
 ctx.stroke()
 ```
 
 路径可缓存复用，并支持命中检测：
 
 ```ts
-const circle = new Path2D()
-circle.arc(100, 100, 40, 0, Math.PI * 2)
-ctx.fill(circle)
-ctx.isPointInPath(circle, x, y)
+const circle = new Path2D()              // 创建可复用的路径对象
+circle.arc(100, 100, 40, 0, Math.PI * 2) // 定义圆形路径
+ctx.fill(circle)                         // 复用路径绘制，无需每帧重拼
+ctx.isPointInPath(circle, x, y)          // 命中检测：点 (x,y) 是否在路径内
 ```
 
 ### 样式、文本与图片
 
 ```ts
-ctx.fillStyle = '#f60'          // 颜色、渐变、图案均可
-ctx.lineCap = 'round'           // butt | round | square
-ctx.lineJoin = 'round'          // miter | round | bevel
-ctx.globalAlpha = 0.7
-ctx.setLineDash([10, 5])        // 虚线
-ctx.lineDashOffset = 0          // 虚线偏移，可做流动效果
-ctx.shadowBlur = 8
-ctx.shadowColor = 'rgba(0,0,0,.3)'
+ctx.fillStyle = '#f60'             // 填充色：颜色、渐变、图案均可
+ctx.lineCap = 'round'              // 线端形状：butt 平头 / round 圆头 / square 方头
+ctx.lineJoin = 'round'             // 拐角形状：miter 尖角 / round 圆角 / bevel 斜角
+ctx.globalAlpha = 0.7              // 全局透明度，作用于之后所有绘制
+ctx.setLineDash([10, 5])           // 虚线：实线 10px、间隔 5px
+ctx.lineDashOffset = 0             // 虚线偏移，改它可做“蚂蚁线”流动动画
+ctx.shadowBlur = 8                 // 阴影模糊半径
+ctx.shadowColor = 'rgba(0,0,0,.3)' // 阴影颜色
 
-ctx.font = 'bold 16px system-ui'
-ctx.textAlign = 'center'        // left | center | right
-ctx.textBaseline = 'middle'     // top | middle | bottom
-ctx.fillText('Hello Canvas', 150, 80)
-ctx.strokeText('描边文字', 150, 110)
-const width = ctx.measureText('Hello Canvas').width
+ctx.font = 'bold 16px system-ui'        // 字体：粗细 字号 字族
+ctx.textAlign = 'center'                // 水平对齐：以给定 x 为中心
+ctx.textBaseline = 'middle'             // 垂直对齐：以给定 y 为中线
+ctx.fillText('Hello Canvas', 150, 80)   // 实心文字
+ctx.strokeText('描边文字', 150, 110)     // 空心（描边）文字
+const width = ctx.measureText('Hello Canvas').width // 量文字宽度，用于居中/换行
 ```
 
 ```ts
 // drawImage 三种重载
-ctx.drawImage(img, 20, 20)
-ctx.drawImage(img, 20, 20, 100, 60)
-ctx.drawImage(img, 0, 0, 50, 50, 200, 20, 100, 100) // 裁剪源图一块
+ctx.drawImage(img, 20, 20)                          // 原尺寸画到 (20, 20)
+ctx.drawImage(img, 20, 20, 100, 60)                 // 缩放到 100×60 再画
+// 九参数：从源图 (0,0) 取 50×50，画到目标区域 (200,20) 的 100×100
+ctx.drawImage(img, 0, 0, 50, 50, 200, 20, 100, 100)
 ```
 
 - 图源支持 `HTMLImageElement`、`ImageBitmap`、`HTMLVideoElement`、`OffscreenCanvas`；
@@ -847,40 +859,43 @@ ctx.drawImage(img, 0, 0, 50, 50, 200, 20, 100, 100) // 裁剪源图一块
 ### 变换
 
 ```ts
-ctx.translate(200, 150)   // 平移原点
-ctx.rotate(angle)         // 绕当前原点旋转，单位弧度
-ctx.scale(2, 1)           // 缩放
-ctx.setTransform(1, 0, 0, 1, 0, 0) // 重置
+ctx.translate(200, 150)            // 平移坐标原点
+ctx.rotate(angle)                  // 绕当前原点旋转（弧度）
+ctx.scale(2, 1)                    // 横向放大 2 倍、纵向不变
+ctx.setTransform(1, 0, 0, 1, 0, 0) // 重置为默认变换矩阵
 ```
 
 变换是**右乘**，顺序影响结果。让图形绕自身中心旋转的标准写法：
 
 ```ts
-ctx.save()
-ctx.translate(cx, cy)
-ctx.rotate(theta)
-ctx.fillRect(-w / 2, -h / 2, w, h) // 以中心为原点
-ctx.restore()
+ctx.save()                          // 保存状态，避免影响外部绘制
+ctx.translate(cx, cy)               // 原点移到图形中心
+ctx.rotate(theta)                   // 绕中心旋转
+ctx.fillRect(-w / 2, -h / 2, w, h)  // 以中心为基准画矩形
+ctx.restore()                       // 恢复变换
 ```
 
 ### 裁剪、混合与渐变
 
 ```ts
-ctx.save()
+ctx.save()                              // 保存状态
 ctx.beginPath()
-ctx.arc(150, 150, 100, 0, Math.PI * 2)
-ctx.clip()                 // 之后的绘制只在圆内可见
-ctx.drawImage(img, 0, 0)
-ctx.restore()
+ctx.arc(150, 150, 100, 0, Math.PI * 2)  // 定义圆形区域
+ctx.clip()                              // 之后的绘制只保留圆内部分
+ctx.drawImage(img, 0, 0)                // 画图片，超出圆的部分被裁掉
+ctx.restore()                           // 必须恢复，否则整块画布都被裁剪
 
-ctx.globalCompositeOperation = 'multiply' // source-over(默认) | multiply | screen | xor
+// 混合模式：默认 source-over；multiply 为正片叠底
+ctx.globalCompositeOperation = 'multiply'
 
+// 线性渐变：从左 (0,0) 到右 (200,0)
 const g = ctx.createLinearGradient(0, 0, 200, 0)
-g.addColorStop(0, '#42b883')
-g.addColorStop(1, '#347474')
-ctx.fillStyle = g
+g.addColorStop(0, '#42b883')            // 起点颜色
+g.addColorStop(1, '#347474')            // 终点颜色
+ctx.fillStyle = g                       // 渐变可直接作为填充样式
 ctx.fillRect(0, 0, 200, 100)
 
+// 径向渐变：内圆 (100,100,0) → 外圆 (100,100,80)
 const rg = ctx.createRadialGradient(100, 100, 0, 100, 100, 80)
 rg.addColorStop(0, 'white')
 rg.addColorStop(1, 'transparent')
@@ -889,10 +904,13 @@ rg.addColorStop(1, 'transparent')
 ### 像素操作
 
 ```ts
+// 读取指定区域的像素：每像素 4 字节，依次为 R、G、B、A
 const data = ctx.getImageData(0, 0, canvas.width, canvas.height)
 for (let i = 0; i < data.data.length; i += 4) {
-  data.data[i + 1] = 255 - data.data[i + 1] // 每像素 4 字节 RGBA
+  // 把绿色通道反相；i+3 是 alpha，可按需修改
+  data.data[i + 1] = 255 - data.data[i + 1]
 }
+// 把修改后的像素写回画布
 ctx.putImageData(data, 0, 0)
 ```
 
@@ -905,19 +923,20 @@ let last = 0
 let raf = 0
 
 function frame(now: number) {
-  const dt = Math.min((now - last) / 1000, 0.05) // 秒，封顶防暂停后瞬移
+  // 两帧间隔换算为秒；封顶 0.05s，防止暂停后物体瞬移
+  const dt = Math.min((now - last) / 1000, 0.05)
   last = now
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  ctx.beginPath()
+  ctx.clearRect(0, 0, canvas.width, canvas.height) // 1. 清空上一帧
+  ctx.beginPath()                                   // 2. 重绘本帧
   ctx.arc(x, 100, 20, 0, Math.PI * 2)
   ctx.fill()
 
-  raf = requestAnimationFrame(frame)
+  raf = requestAnimationFrame(frame)                // 3. 预约下一帧
 }
 
-last = performance.now()
-raf = requestAnimationFrame(frame)
+last = performance.now()           // 初始化时间基准
+raf = requestAnimationFrame(frame) // 启动循环
 // 停止：cancelAnimationFrame(raf)
 ```
 
@@ -927,10 +946,14 @@ raf = requestAnimationFrame(frame)
 
 ```ts
 canvas.addEventListener('pointerdown', (e) => {
-  const rect = canvas.getBoundingClientRect()
-  const x = e.clientX - rect.left // 做过 DPR 缩放后，坐标空间仍是 CSS 像素
+  const rect = canvas.getBoundingClientRect() // 画布在视口中的位置与尺寸
+  // 视口坐标 → 画布内坐标（DPR 缩放后坐标空间仍是 CSS 像素）
+  const x = e.clientX - rect.left
   const y = e.clientY - rect.top
-  if (ctx.isPointInPath(circle, x, y)) { /* 命中 */ }
+  // 判断点击点是否落在 Path2D 路径内
+  if (ctx.isPointInPath(circle, x, y)) {
+    // 命中后的处理
+  }
 })
 ```
 
@@ -942,24 +965,29 @@ canvas.addEventListener('pointerdown', (e) => {
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
+// 用 ref 拿到真实的 canvas DOM 元素
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 let ctx: CanvasRenderingContext2D | null = null
 let raf = 0
 
 onMounted(() => {
+  // 挂载后才能拿到 DOM，也才能获取绘图上下文
   ctx = canvasRef.value!.getContext('2d')
+  // 启动动画循环
   raf = requestAnimationFrame(function frame(now) {
-    // ... 绘制 ...
-    raf = requestAnimationFrame(frame)
+    // ... 在这里清屏、更新、绘制 ...
+    raf = requestAnimationFrame(frame) // 预约下一帧
   })
 })
 
 onBeforeUnmount(() => {
+  // 卸载时必须停止循环，否则组件销毁后仍在绘制
   cancelAnimationFrame(raf)
 })
 </script>
 
 <template>
+  <!-- CSS 控制显示尺寸；位图分辨率在 fitCanvas 里按 DPR 设置 -->
   <canvas ref="canvasRef" style="width: 100%; height: 240px; display: block" />
 </template>
 ```
