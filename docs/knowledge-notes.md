@@ -726,14 +726,43 @@ const ctx = canvas.getContext('2d')!
 // const ctx = canvas.getContext('2d', { alpha: false })!
 ```
 
-### 两套尺寸：位图尺寸 vs 显示尺寸
+### 尺寸与坐标：四个概念别混用
 
-| 属性 | 含义 | 影响 |
+Canvas 上同时存在三套尺寸和一个比例，各自服务不同用途；混用会导致画面发虚、变形、点击命中偏移。
+
+| 概念 | 怎么读 | 谁来设置 | 本质 |
+|---|---|---|---|
+| 位图尺寸 | `canvas.width` / `canvas.height` | HTML 属性或 JS 赋值 | 像素缓冲区有多少个像素，默认 `300×150` |
+| CSS 显示尺寸 | `getBoundingClientRect()` / `clientWidth` | CSS 的 `width` / `height` | 元素在页面上占多大 |
+| 设备像素比 | `devicePixelRatio` | 系统 / 浏览器 | 1 个 CSS 像素对应几个物理像素，常见 1 / 2 / 3 |
+| 逻辑坐标系 | 代码里写的 `x` / `y` | `ctx.setTransform(dpr, ...)` | 绘制时使用的坐标单位 |
+
+```text
+位图尺寸 = CSS 尺寸 × DPR
+逻辑坐标 × DPR = 位图坐标（setTransform 自动完成）
+```
+
+#### 四种配置各自的作用
+
+| 概念 | 用途 | 用错会怎样 |
 |---|---|---|
-| `canvas.width` / `height` | 位图分辨率（像素个数） | 决定清晰度和绘图坐标系范围 |
-| CSS `width` / `height` | 显示尺寸 | 只负责拉伸显示 |
+| 位图尺寸 | 决定真实分辨率；`getImageData` / `putImageData` / `toDataURL` 的坐标与范围 | 设小了被放大发虚；设大了浪费内存 |
+| CSS 尺寸 | 元素布局占位、最终显示大小，也是 DPR 换算的基准 | 与位图不一致时浏览器拉伸，画面变形 |
+| DPR | 把 CSS 像素换算成物理像素，保证高分屏清晰 | 不乘 DPR 会发虚；乘了却忘 `setTransform` 会导致绘制坐标错位 |
+| 逻辑坐标 | 写代码时统一使用 CSS 像素，不必手动乘 dpr | 与鼠标坐标混用会导致命中偏移 |
 
-两者不一致时浏览器会缩放，高分屏上会发虚。标准做法按 `devicePixelRatio` 放大位图：
+#### 场景：该用哪个尺寸
+
+| 场景 | 用哪个 | 说明 |
+|---|---|---|
+| 清屏 `clearRect` | 设了 `setTransform` 用 CSS 尺寸，否则用位图尺寸 | 必须与当前 transform 对应 |
+| 粒子 / 图形的随机坐标 | CSS 尺寸 | 与显示一致，不会只落在左上角 |
+| 鼠标、触摸命中检测 | CSS 尺寸 | `clientX - rect.left` 后可直接使用 |
+| `getImageData` / `putImageData` | 位图尺寸 | 坐标是位图像素，不受 transform 影响 |
+| `toDataURL` 导出 | 位图尺寸决定导出图片的分辨率 | 需要高清导出就先按 DPR 放大位图 |
+| 设置画布分辨率 | 位图 = CSS × DPR | 必须放在设置样式和 transform 之前 |
+
+#### 初始化：按 DPR 对齐
 
 ```ts
 /**
@@ -752,6 +781,73 @@ function fitCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
 ```
 
 改 `canvas.width/height` 会**清空画布并重置全部上下文状态**（样式、transform、裁剪都失效），这一点与第 1 节像素风模糊的两个来源要区分处理。
+
+#### 常见误区
+
+- 只写 CSS `width/height: 100%`、没设 `canvas.width/height`：位图仍是 `300×150`，被拉伸到容器大小，粒子按位图尺寸生成会全挤在左上角。
+- 改 `canvas.width/height` 会清空画布并重置上下文状态，所以顺序必须是“先设尺寸 → 再 `setTransform` → 再设样式”。
+- 鼠标坐标永远用 `getBoundingClientRect()` 换算，不要用位图尺寸。
+- 做了 `setTransform(dpr)` 之后，清屏和业务坐标都用 CSS 尺寸，不要混用 `ctx.canvas.width`。
+
+### 上下文对象 `ctx` 能做什么
+
+先区分两个对象：
+
+| 对象 | 负责 |
+|---|---|
+| `canvas` 元素 | 尺寸（`width` / `height`）、布局（CSS）、导出（`toDataURL` / `toBlob`） |
+| `ctx`（`CanvasRenderingContext2D`） | 画什么、怎么画：路径、样式、变换、文本、图片、像素 |
+
+能力一览：
+
+| 能力 | 常用 API |
+|---|---|
+| 状态保存 / 恢复 | `save()` / `restore()` |
+| 坐标变换 | `translate` / `rotate` / `scale` / `setTransform` |
+| 清屏 | `clearRect(x, y, w, h)` |
+| 矩形 | `fillRect` / `strokeRect` / `roundRect` |
+| 路径与图形 | `beginPath` / `moveTo` / `lineTo` / `arc` / `ellipse` / `bezierCurveTo` / `closePath` / `fill` / `stroke` / `clip` |
+| 样式 | `fillStyle` / `strokeStyle` / `lineWidth` / `lineCap` / `lineJoin` / `globalAlpha` / `setLineDash` / `shadowBlur` |
+| 文本 | `font` / `fillText` / `strokeText` / `measureText` / `textAlign` / `textBaseline` |
+| 图片 | `drawImage`（支持裁剪、缩放） |
+| 渐变 / 图案 | `createLinearGradient` / `createRadialGradient` / `createPattern` |
+| 像素级操作 | `getImageData` / `putImageData` / `createImageData` |
+| 混合模式 | `globalCompositeOperation`（`multiply` / `screen` / `lighter` 等） |
+| 命中检测 | `isPointInPath` / `isPointInStroke` |
+| 反查元素 | `ctx.canvas` |
+
+获取宽高：
+
+```ts
+const ctx = canvasRef.value?.getContext('2d') ?? null
+if (!ctx) return
+
+const el = ctx.canvas                    // 等价于 canvasRef.value，且非空
+el.width                                 // 位图宽
+el.height                                // 位图高
+el.getBoundingClientRect().width         // CSS 显示宽度
+el.clientWidth                           // 布局宽度（整数）
+```
+
+#### `ctx.canvas` 还是 `canvas.value`
+
+两者指向同一个元素，区别在使用场景：
+
+- `if (!ctx) return` 之后，`ctx.canvas` 的类型确定为 `HTMLCanvasElement`，省一次判空；
+- 把 `ctx` 传进类或函数时，不必额外再传 canvas；
+- ref 被替换、元素重建时，`ctx.canvas` 仍指向上下文所属的那个元素，能避免“新尺寸 + 旧上下文”的错配；
+- ref 就在作用域内且已判空时，直接用 `canvas.value` 完全等价。
+
+```ts
+class Particle {
+  draw(ctx: CanvasRenderingContext2D) {
+    const { width, height } = ctx.canvas   // 不用额外传 canvas
+    // ...
+  }
+}
+```
+
+注意：`ctx.canvas.width/height` 和元素属性一样是**位图尺寸**，不是 CSS 显示尺寸；CSS 尺寸仍要 `getBoundingClientRect()` 或 `clientWidth`。
 
 ### 坐标系与状态栈
 
@@ -971,8 +1067,17 @@ let ctx: CanvasRenderingContext2D | null = null
 let raf = 0
 
 onMounted(() => {
+  const el = canvasRef.value
+  if (!el) return
+
   // 挂载后才能拿到 DOM，也才能获取绘图上下文
-  ctx = canvasRef.value!.getContext('2d')
+  const ctx2d = el.getContext('2d')
+  if (!ctx2d) return
+  ctx = ctx2d
+
+  // 按 DPR 对齐位图尺寸与逻辑坐标
+  fitCanvas(el, ctx2d)
+
   // 启动动画循环
   raf = requestAnimationFrame(function frame(now) {
     // ... 在这里清屏、更新、绘制 ...
@@ -991,6 +1096,30 @@ onBeforeUnmount(() => {
   <canvas ref="canvasRef" style="width: 100%; height: 240px; display: block" />
 </template>
 ```
+
+#### 模板 ref 为什么必须定义在 setup 顶层
+
+`<script setup>` 编译后只有**顶层绑定**会暴露给模板渲染作用域，`ref="canvasRef"` 是按**变量名**匹配，不是按 id 或选择器查询。
+
+挂载顺序：
+
+```text
+setup() → beforeMount → 创建真实 DOM → 写入 canvasRef.value → onMounted
+```
+
+- `setup()` 同步阶段 `canvasRef.value` 必为 `null`；
+- `onMounted` 里读才安全；
+- 在 `onMounted` 内部再 `ref(null)` 是无效的：那是新建的 ref，模板不会往里写元素；
+- `v-if` 切换后元素重建，ref 先变 `null` 再变为新元素，需要 `nextTick()` 后再读；
+- 变量名必须与 `ref="..."` 一致；Vue 3.5+ 可用 `useTemplateRef('canvasRef')` 更显式地获取。
+
+获取上下文时写成：
+
+```ts
+const ctx = canvasRef.value?.getContext('2d') ?? null
+```
+
+`?.` 在 `canvasRef.value` 为 `null` 时短路返回 `undefined`，`?? null` 把它统一成 `null`，类型就是 `CanvasRenderingContext2D | null`，后面 `if (!ctx)` 即可；`??` 只对 `null` / `undefined` 生效，不会把 `0`、`''`、`false` 当成空值。
 
 要点：绘制是命令式的，不靠响应式驱动；canvas 元素用 `ref` 拿即可，不必塞进深层响应式对象；卸载时必须 `cancelAnimationFrame` 并解绑监听；父容器尺寸变化用 `ResizeObserver` 而不是只听 `window.resize`。
 

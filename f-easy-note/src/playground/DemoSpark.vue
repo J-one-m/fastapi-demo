@@ -15,18 +15,34 @@ class Particle{
     // 粒子坐标
     x: number;
     y: number;
+    // 粒子速度
+    vx: number;
+    vy: number;
     // 粒子颜色
     color: string;
     // 粒子半径
     radius: number;
 
 
-    constructor(x: number, y: number, color: string, radius: number){
+    constructor(x: number, y: number, vx: number, vy:number, color: string, radius: number){
         this.x = x;
         this.y = y;
+        this.vx = vx;
+        this.vy = vy;
         this.color = color;
         this.radius = radius;
     }
+
+    // 类方法：更新粒子位置，每一帧更新位置（每一帧调用一次），越界后从另一侧出现（需传入两个参数：画布的宽高）
+    update(width: number, height: number){
+        this.x += this.vx;
+        this.y += this.vy;
+        // 处理边界问题
+        if(this.x > width || this.x < 0){
+
+        }
+    }
+
 
     // 类方法，绘制粒子（此处采用传入上下文的方式）
     draw(ctx: CanvasRenderingContext2D | null){
@@ -48,14 +64,15 @@ class Particle{
 
 const particleNum = 100;//定义粒子数量
 
-
-
-
-
 // 获取画布元素的引用
 const canvas = ref<HTMLCanvasElement | null>(null)
-// 设置上下文
-const ctx = canvas.value?.getContext('2d');
+let ctx: CanvasRenderingContext2D | null = null;
+
+
+
+
+
+
 
 
 
@@ -63,9 +80,34 @@ const ctx = canvas.value?.getContext('2d');
 
 
 onMounted(()=>{
+    if(!canvas.value) return ElMessage.error('画布元素不存在');
+    // 设置上下文
+    ctx = canvas.value?.getContext('2d') ?? null;
+    if(!ctx) return ElMessage.error('上下文不存在');
+    // 设置像素
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.value?.getBoundingClientRect();
+    // 位图尺寸 = CSS 尺寸 × DPR（设备像素比）
+    canvas.value.width = Math.round(rect.width * dpr);
+    canvas.value.height = Math.round(rect.height * dpr);
+    
+
+
+
+    console.log("canvas2d上下文对象：", ctx, "canvas元素：", canvas.value);
+
     // 初始化粒子数组
     const particles: Particle[] = [];
-    
+    for(let i = 0; i < particleNum; i++){
+        // 初始化粒子时，随机赋予粒子坐标
+        const x = Math.random() * canvas.value.width;
+        const y = Math.random() * canvas.value.height;
+        // 颜色暂时用不上，故不设置，设置半径即可
+        // 初始化粒子并将其添加到数组中
+        particles.push(new Particle(x, y, 5, 5,'#fff', 5));
+        // 绘制粒子
+        particles[i]?.draw(ctx);
+    }
 
 
 
