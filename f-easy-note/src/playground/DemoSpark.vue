@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus';
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 
 
@@ -33,20 +33,24 @@ class Particle{
         this.radius = radius;
     }
 
-    // 类方法：更新粒子位置，每一帧更新位置（每一帧调用一次），越界后从另一侧出现（需传入两个参数：画布的宽高）
-    update(width: number, height: number){
-        this.x += this.vx;
-        this.y += this.vy;
+    // 类方法：更新粒子位置，每一帧更新位置（每一帧调用一次），越界反弹出现（需传入两个参数：画布的宽高）
+    update(dt: number, width: number, height: number) {
+        this.x += this.vx * dt
+        this.y += this.vy * dt
         // 处理边界问题
-        if(this.x > width || this.x < 0){
-
+        if (this.x < this.radius || this.x > width - this.radius) {
+            this.vx = -this.vx
+            this.x = Math.min(Math.max(this.x, this.radius), width - this.radius)
+        }
+        if (this.y < this.radius || this.y > height - this.radius) {
+            this.vy = -this.vy
+            this.y = Math.min(Math.max(this.y, this.radius), height - this.radius)
         }
     }
 
 
     // 类方法，绘制粒子（此处采用传入上下文的方式）
-    draw(ctx: CanvasRenderingContext2D | null){
-        if(!ctx) return ElMessage.error('上下文不存在');
+    draw(ctx: CanvasRenderingContext2D){
         // 圆的绘制方式
         ctx.beginPath()
         // 每个参数的含义：
@@ -62,20 +66,69 @@ class Particle{
     }
 }
 
-const particleNum = 100;//定义粒子数量
+const particleNum = 150;//定义粒子数量
+const particleSpeed = 60;//粒子速度（px/s），配合 dt 使用，与刷新率无关
+const linkBuckets = 8;//连线透明度分档数：分档后每档只 stroke 一次，避免逐条绘制
+const maxLinkAlpha = 0.75;//连线最近时的最大透明度，远处按距离衰减到 0
 
 // 获取画布元素的引用
 const canvas = ref<HTMLCanvasElement | null>(null)
 let ctx: CanvasRenderingContext2D | null = null;
+let raf = 0;// 定义requestAnimationFrame的返回值，用于取消动画
 
 
+// 分档缓存：每帧按透明度档位收集线段，最后每档统一 stroke 一次
+// 每 4 个数表示一条线段：x1, y1, x2, y2；数组复用，避免每帧重新分配
+const bucketSegments: number[][] = Array.from(
+    { length: linkBuckets },
+    () => [],
+);
 
+// 定义连线函数，距离小于maxDist的粒子之间连线（星座效果）
+function drawLinks(
+    ctx: CanvasRenderingContext2D,
+    particles: Particle[],
+    maxDist: number = 200,
+){
+    
+    // 清空上一帧的分档缓存
+    for (const segments of bucketSegments) segments.length = 0;
 
+    // 遍历粒子数组（如果后续粒子数量上来了，可以采用格子划分的方式来优化，通过判断临近格子间的粒子来判断）
+    for(let i = 0; i < particles.length; i++){
+        const a = particles[i]!;
+        for(let j = i + 1; j < particles.length; j++){
+            const b = particles[j]!;
+            // 计算两个粒子间的距离
+            const dist = Math.hypot(a.x - b.x, a.y - b.y)
+            if(dist >= maxDist) continue;
 
+            // t 从 0（远）到 1（近）；smoothstep 两端变化率为 0，避免在阈值处闪断
+            const t = 1 - dist / maxDist;
+            const weight = t * t * (3 - 2 * t);
+            // 按权重分档，相同档位的线段最后合并成一次 stroke
+            const bucket = Math.min(linkBuckets - 1, Math.floor(weight * linkBuckets));
+            bucketSegments[bucket]!.push(a.x, a.y, b.x, b.y);
+        }
+    }
 
+    ctx.lineCap = 'round';
+    for (let k = 0; k < linkBuckets; k++) {
+        const segments = bucketSegments[k]!;
+        if (segments.length === 0) continue;
 
-
-
+        // 用档位中心代表该档权重：越近的档越亮、线越粗，最远的档接近透明
+        const ratio = (k + 0.5) / linkBuckets;
+        ctx.beginPath();
+        for (let s = 0; s < segments.length; s += 4) {
+            ctx.moveTo(segments[s]!, segments[s + 1]!);
+            ctx.lineTo(segments[s + 2]!, segments[s + 3]!);
+        }
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(maxLinkAlpha * ratio).toFixed(3)})`;
+        ctx.lineWidth = 0.5 + 0.7 * ratio;
+        ctx.stroke();
+    }
+}
 
 
 
@@ -84,33 +137,69 @@ onMounted(()=>{
     // 设置上下文
     ctx = canvas.value?.getContext('2d') ?? null;
     if(!ctx) return ElMessage.error('上下文不存在');
+    // 上一步通过if判断非空后，将其捕获成常量，之后全程非空，以此省去再判空的操作
+    const context = ctx;
+
     // 设置像素
     const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.value?.getBoundingClientRect();
+    const rect = canvas.value?.getBoundingClientRect();//获取canvas的显示尺寸
     // 位图尺寸 = CSS 尺寸 × DPR（设备像素比）
     canvas.value.width = Math.round(rect.width * dpr);
     canvas.value.height = Math.round(rect.height * dpr);
-    
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);//让绘制坐标回到CSS像素
+    // 业务坐标统一使用CSS尺寸
+    const width = rect.width;
+    const height = rect.height;
 
-
-
-    console.log("canvas2d上下文对象：", ctx, "canvas元素：", canvas.value);
+    console.log("canvas2d上下文对象：", context, "canvas元素：", canvas.value);
 
     // 初始化粒子数组
     const particles: Particle[] = [];
     for(let i = 0; i < particleNum; i++){
         // 初始化粒子时，随机赋予粒子坐标
-        const x = Math.random() * canvas.value.width;
-        const y = Math.random() * canvas.value.height;
+        const x = Math.random() * width;
+        const y = Math.random() * height;
         // 颜色暂时用不上，故不设置，设置半径即可
-        // 初始化粒子并将其添加到数组中
-        particles.push(new Particle(x, y, 5, 5,'#fff', 5));
-        // 绘制粒子
-        particles[i]?.draw(ctx);
+        // 初始化粒子并将其添加到数组中，此时也需要赋予速度随机值
+        // 速度单位是 px/s，乘以 dt 后位移与刷新率无关（公式：位移 = 速度(px/s) × dt(s)）
+        const vx = (Math.random() - 0.5) * particleSpeed * 2
+        const vy = (Math.random() - 0.5) * particleSpeed * 2
+        particles.push(new Particle(x, y, vx, vy, '#fff', 3))
+        // // 绘制粒子（这部分多余，会被 frame 中的 clearRect 覆盖掉，仅用于初始化时的可视化）
+        // particles[i]?.draw(ctx);
     }
 
+    let last = performance.now();
+    // 点动起来，每帧：清屏 -> 更新 -> 连线 -> 绘制 -> 预约下一帧
+    const frame = (now: number)=>{
+        // 换算成秒；上限 0.05s，防止切后台回来后 dt 过大
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
 
+        // 清屏：每帧完全清除上一帧，不做拖尾
+        context.clearRect(0, 0, width, height);
+        // 更新粒子位置
+        particles.forEach(p => {
+            // 更新
+            p.update(dt, width, height);
+        })
+        drawLinks(context, particles);
+        // 绘制粒子
+        particles.forEach(p => {
+            // 绘制
+            p.draw(context);
+        })
+        // 使用requestAnimationFrame来预约下一帧动画
+        raf = requestAnimationFrame(frame);
+    }
+    // 调用第一帧动画
+    raf = requestAnimationFrame(frame);
+    
+});
 
+onBeforeUnmount(()=>{
+    // 组件卸载时必须停掉循环，否则会导致内存泄露
+    cancelAnimationFrame(raf);
 });
 
 </script>
