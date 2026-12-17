@@ -69,12 +69,12 @@ class Particle{
 const particleNum = 150;//定义粒子数量
 const particleSpeed = 60;//粒子速度（px/s），配合 dt 使用，与刷新率无关
 const linkBuckets = 8;//连线透明度分档数：分档后每档只 stroke 一次，避免逐条绘制
-const maxLinkAlpha = 0.75;//连线最近时的最大透明度，远处按距离衰减到 0
+const maxLinkAlpha = 1;//连线最近时的最大透明度，远处按距离衰减到 0
 
 // 获取画布元素的引用
 const canvas = ref<HTMLCanvasElement | null>(null)
-let ctx: CanvasRenderingContext2D | null = null;
 let raf = 0;// 定义requestAnimationFrame的返回值，用于取消动画
+let resizeObserver: ResizeObserver | null = null;// 尺寸监听器，卸载时断开
 
 
 // 分档缓存：每帧按透明度档位收集线段，最后每档统一 stroke 一次
@@ -133,41 +133,64 @@ function drawLinks(
 
 
 onMounted(()=>{
-    if(!canvas.value) return ElMessage.error('画布元素不存在');
+    const el = canvas.value;
+    if(!el) return ElMessage.error('画布元素不存在');
     // 设置上下文
-    ctx = canvas.value?.getContext('2d') ?? null;
-    if(!ctx) return ElMessage.error('上下文不存在');
-    // 上一步通过if判断非空后，将其捕获成常量，之后全程非空，以此省去再判空的操作
-    const context = ctx;
+    const context = el.getContext('2d');
+    if(!context) return ElMessage.error('上下文不存在');
 
-    // 设置像素
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.value?.getBoundingClientRect();//获取canvas的显示尺寸
-    // 位图尺寸 = CSS 尺寸 × DPR（设备像素比）
-    canvas.value.width = Math.round(rect.width * dpr);
-    canvas.value.height = Math.round(rect.height * dpr);
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);//让绘制坐标回到CSS像素
-    // 业务坐标统一使用CSS尺寸
-    const width = rect.width;
-    const height = rect.height;
+    // 业务坐标统一使用CSS尺寸，由 applySize 维护（会随容器尺寸变化更新）
+    let width = 0;
+    let height = 0;
 
-    console.log("canvas2d上下文对象：", context, "canvas元素：", canvas.value);
-
-    // 初始化粒子数组
+    // 粒子数组：窗口缩放时保留，只把越界粒子夹回新边界内
     const particles: Particle[] = [];
-    for(let i = 0; i < particleNum; i++){
-        // 初始化粒子时，随机赋予粒子坐标
-        const x = Math.random() * width;
-        const y = Math.random() * height;
-        // 颜色暂时用不上，故不设置，设置半径即可
-        // 初始化粒子并将其添加到数组中，此时也需要赋予速度随机值
-        // 速度单位是 px/s，乘以 dt 后位移与刷新率无关（公式：位移 = 速度(px/s) × dt(s)）
-        const vx = (Math.random() - 0.5) * particleSpeed * 2
-        const vy = (Math.random() - 0.5) * particleSpeed * 2
-        particles.push(new Particle(x, y, vx, vy, '#fff', 3))
-        // // 绘制粒子（这部分多余，会被 frame 中的 clearRect 覆盖掉，仅用于初始化时的可视化）
-        // particles[i]?.draw(ctx);
-    }
+
+    /**
+     * 尺寸适配：按 DPR 设置位图尺寸，并同步业务坐标范围。
+     * 首次调用时初始化粒子；后续 resize 时只修正越界粒子，
+     * 避免窗口缩放后粒子全部落在新边界之外。
+     */
+    const applySize = () => {
+        // 设置像素
+        const dpr = window.devicePixelRatio || 1;
+        const rect = el.getBoundingClientRect();//获取canvas的显示尺寸
+        // 容器暂时不可见（宽高为 0）时跳过，避免除零和无意义重绘
+        if (rect.width === 0 || rect.height === 0) return;
+
+        // 位图尺寸 = CSS 尺寸 × DPR（设备像素比）
+        el.width = Math.round(rect.width * dpr);
+        el.height = Math.round(rect.height * dpr);
+        // 改位图尺寸会重置上下文状态，必须在设置尺寸之后重新应用变换
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);//让绘制坐标回到CSS像素
+
+        width = rect.width;
+        height = rect.height;
+
+        if (particles.length === 0) {
+            // 首次初始化粒子
+            for(let i = 0; i < particleNum; i++){
+                // 初始化粒子时，随机赋予粒子坐标
+                const x = Math.random() * width;
+                const y = Math.random() * height;
+                // 颜色暂时用不上，故不设置，设置半径即可
+                // 初始化粒子并将其添加到数组中，此时也需要赋予速度随机值
+                // 速度单位是 px/s，乘以 dt 后位移与刷新率无关（公式：位移 = 速度(px/s) × dt(s)）
+                const vx = (Math.random() - 0.5) * particleSpeed * 2
+                const vy = (Math.random() - 0.5) * particleSpeed * 2
+                particles.push(new Particle(x, y, vx, vy, '#fff', 3))
+            }
+        } else {
+            // 尺寸变化：把可能越界的粒子夹回新的有效范围内
+            for (const p of particles) {
+                p.x = Math.min(Math.max(p.x, p.radius), width - p.radius);
+                p.y = Math.min(Math.max(p.y, p.radius), height - p.radius);
+            }
+        }
+    };
+
+    // 先执行一次，保证首帧就有正确的尺寸和粒子
+    applySize();
 
     let last = performance.now();
     // 点动起来，每帧：清屏 -> 更新 -> 连线 -> 绘制 -> 预约下一帧
@@ -176,30 +199,40 @@ onMounted(()=>{
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
 
-        // 清屏：每帧完全清除上一帧，不做拖尾
-        context.clearRect(0, 0, width, height);
-        // 更新粒子位置
-        particles.forEach(p => {
-            // 更新
-            p.update(dt, width, height);
-        })
-        drawLinks(context, particles);
-        // 绘制粒子
-        particles.forEach(p => {
-            // 绘制
-            p.draw(context);
-        })
+        // 尺寸尚未就绪（容器隐藏）时只维持循环，不绘制
+        if (width > 0 && height > 0) {
+            // 清屏：每帧完全清除上一帧，不做拖尾
+            context.clearRect(0, 0, width, height);
+            // 更新粒子位置
+            particles.forEach(p => {
+                // 更新
+                p.update(dt, width, height);
+            })
+            drawLinks(context, particles);
+            // 绘制粒子
+            particles.forEach(p => {
+                // 绘制
+                p.draw(context);
+            })
+        }
         // 使用requestAnimationFrame来预约下一帧动画
         raf = requestAnimationFrame(frame);
     }
     // 调用第一帧动画
     raf = requestAnimationFrame(frame);
+
+    // 监听尺寸变化：ResizeObserver 首次 observe 会立即回调一次，
+    // 之后再变化时重新设置位图尺寸与 DPR 变换，并修正粒子位置
+    resizeObserver = new ResizeObserver(applySize);
+    resizeObserver.observe(el);
     
 });
 
 onBeforeUnmount(()=>{
     // 组件卸载时必须停掉循环，否则会导致内存泄露
     cancelAnimationFrame(raf);
+    // 断开尺寸监听
+    resizeObserver?.disconnect();
 });
 
 </script>
