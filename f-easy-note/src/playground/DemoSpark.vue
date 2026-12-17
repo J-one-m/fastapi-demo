@@ -88,7 +88,7 @@ const bucketSegments: number[][] = Array.from(
 function drawLinks(
     ctx: CanvasRenderingContext2D,
     particles: Particle[],
-    maxDist: number = 200,
+    maxDist: number = 250,
 ){
     
     // 清空上一帧的分档缓存
